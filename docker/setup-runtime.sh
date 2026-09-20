@@ -131,6 +131,7 @@ verify_lerobot_runtime_imports() {
   python - <<'PY'
 import diffusers
 import gsplat
+import h5py
 import msgpack
 import pyrep
 import pytorch3d
@@ -211,6 +212,7 @@ python -m pip install -e pytorch3d --no-build-isolation
 verify_3dda_runtime_imports
 
 conda activate lerobot
+python -m pip install --no-deps h5py==3.16.0
 export TORCH_CUDA_ARCH_LIST="${PHYS_MANI_LEROBOT_CUDA_ARCH_LIST}"
 ensure_cuda_runtime_paths
 install_runtime_rlbench_pyrep

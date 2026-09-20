@@ -95,7 +95,7 @@ RUN source /opt/conda/etc/profile.d/conda.sh \
     && conda install -y -c conda-forge glm
 RUN source /opt/conda/etc/profile.d/conda.sh \
     && conda activate lerobot \
-    && pip install fire open3d websockets msgpack lion_pytorch diffusers==0.34.0
+    && pip install fire open3d websockets msgpack lion_pytorch diffusers==0.34.0 h5py==3.16.0
 RUN conda clean -afy
 
 WORKDIR /workspace

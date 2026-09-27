@@ -67,7 +67,11 @@ directory explicitly.
 Without this variable:
 
 - An editable checkout under packages/physmani_wm/physmani_wm uses the
-updated_3d_diffuser_actor repository root.
+directory containing packages as its default root.
+
+The existing evaluation launchers explicitly set PHYSMANI_PROJECT_ROOT
+to updated_3d_diffuser_actor so data, checkpoint and log paths retain
+their R4 locations.
 
 - Other installation layouts use the process working directory.
 

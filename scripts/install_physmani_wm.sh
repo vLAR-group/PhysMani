@@ -2,7 +2,7 @@
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-package_dir="$repo_root/third_party/updated_3d_diffuser_actor/packages/physmani_wm"
+package_dir="$repo_root/packages/physmani_wm"
 
 for conda_env in 3d_diffuser_actor lerobot; do
   echo "Installing physmani_wm into $conda_env"

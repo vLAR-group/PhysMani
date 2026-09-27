@@ -22,18 +22,19 @@ from physmani_wm.gs_utils import (
     compute_local_rigidity_loss_sampled,
     compute_render_loss,
     create_window,
+    evaluate_gaussian,
     filter_gaussians,
     gaussian,
     l1_loss,
     normalize_quaternion,
     normalize_quaternion_np,
     quaternion_multiply,
+    render_image,
+    render_image_gsplat,
     rotation_to_quaternion_wxyz,
     rotation_to_quaternion_xyzw,
     ssim,
-    render_image_gsplat,
 )
-
 
 C0 = 0.28209479177387814
 C1 = 0.4886025119029199
@@ -105,118 +106,6 @@ def quaternion_wxyz_to_matrix(r: torch.Tensor) -> torch.Tensor:
     R[:, 2, 1] = 2 * (y*z + r*x)
     R[:, 2, 2] = 1 - 2 * (x*x + y*y)
     return R
-
-def render_image(
-        gaussians,
-        viewpoint_camera,
-        device:torch.device,
-        bg_color:torch.Tensor=None,
-        dxyz=None,
-        drot=None,
-        gs_dict_add=None,
-):
-    """
-    Render the scene. 
-    """
-    bg_color = torch.tensor(
-        [1, 1, 1],
-        dtype=torch.float32,
-        device=device) if bg_color is None else bg_color
-    # Create zero tensor. We will use it to make pytorch return gradients of the 2D (screen-space) means
-    screenspace_points = torch.zeros_like(
-        gaussians.get_xyz,
-        dtype=gaussians.get_xyz.dtype,
-        requires_grad=True,
-        device=device,
-    )
-    try:
-        screenspace_points.retain_grad()
-    except:
-        pass
-
-    # Set up rasterization configuration
-    tanfovx = math.tan(viewpoint_camera['FoVx'] * 0.5)
-    tanfovy = math.tan(viewpoint_camera['FoVy'] * 0.5)
-
-    raster_settings = GaussianRasterizationSettings(
-        image_height=int(viewpoint_camera['image_height']),
-        image_width=int(viewpoint_camera['image_width']),
-        tanfovx=tanfovx,
-        tanfovy=tanfovy,
-        bg=bg_color,
-        scale_modifier=1.0,
-        viewmatrix=viewpoint_camera['world_view_transform'],
-        projmatrix=viewpoint_camera['full_proj_transform'],
-        sh_degree=gaussians.active_sh_degree,
-        campos=viewpoint_camera['camera_center'],
-        prefiltered=False,
-        debug=False,
-    )
-
-    rasterizer = GaussianRasterizer(raster_settings=raster_settings)
-    means3D = gaussians.get_xyz if dxyz is None \
-        else gaussians.get_xyz + dxyz
-    means2D = screenspace_points
-    opacity = gaussians.get_opacity
-
-    # filter out invisible Gaussians
-    valid = filter_gaussians(viewpoint_camera, xyz=means3D.detach())
-
-    # If precomputed 3d covariance is provided, use it. If not, then it will be computed from
-    # scaling / rotation by the rasterizer.
-    scales = None
-    cov3D_precomp = None
-    scales = gaussians.get_scaling
-    rotations = gaussians.get_rotation if drot is None \
-        else quaternion_multiply(drot, gaussians.get_rotation)
-
-    # If precomputed colors are provided, use them. Otherwise, if it is desired to precompute colors
-    # from SHs in Python, do it. If not, then SH -> RGB conversion will be done by rasterizer.
-    colors_precomp = None
-    shs = gaussians.get_features
-    means3D = means3D[valid]
-    means2D = means2D[valid]
-    shs = shs[valid]
-    opacity = opacity[valid]
-    scales = scales[valid]
-    rotations = rotations[valid]
-    if gs_dict_add is not None:
-        means3D = torch.cat([means3D, gs_dict_add['means3D']], dim=0)
-        means2D = torch.cat([means2D, gs_dict_add['means2D']], dim=0)
-        shs = torch.cat([shs, gs_dict_add['sh']], dim=0)
-        opacity = torch.cat([opacity, gs_dict_add['opacity']], dim=0)
-        scales = torch.cat([scales, gs_dict_add['scales']], dim=0)
-        rotations = torch.cat([rotations, gs_dict_add['rotations']], dim=0)
-        valid = torch.cat([valid, gs_dict_add['valid']], dim=0)
-
-    # Rasterize visible Gaussians to image, obtain their radii (on screen). 
-    rendered_image, radii, depth = rasterizer(
-        means3D=means3D,
-        means2D=means2D,
-        shs=shs,
-        colors_precomp=colors_precomp,
-        opacities=opacity,
-        scales=scales,
-        rotations=rotations,
-        cov3D_precomp=cov3D_precomp,
-    )
-
-    visibility_filter = torch.zeros_like(valid, dtype=torch.bool, device=device)
-    try:
-        visibility_filter[valid] = radii > 0
-    except RuntimeError:
-        print("Error in visibility filter")
-        visibility_filter[valid] = 1
-    radii_full = torch.zeros_like(valid, dtype=torch.int, device=device)
-    radii_full[valid] = radii
-    return {
-        "render": rendered_image,
-        "viewspace_points": screenspace_points,
-        "visibility_filter": visibility_filter,
-        'depth_filter': valid,
-        "radii": radii_full,
-        "depth": depth,
-    }
 
 def construct_init_gaussian(
     data_dict: Dict,
@@ -384,61 +273,6 @@ def train_canonical_gaussian(
             gaussians.update_learning_rate(iteration)
             gaussians.optimizer.zero_grad(set_to_none=True)
     return gaussians
-
-def evaluate_gaussian(
-    gaussian: Dict,
-    data_dict: Dict,
-    device: torch.device,
-) -> Dict:
-    '''
-    Args:
-        gs_dict (Dict)
-        {
-            "xyzs": pc_all, np.array, (N, 3)
-            "rgbs": rgb_all, np.array, (N, 3)
-            "scales": scales, np.array, (N, 3)
-            "rotations": rotations, np.array, (N, 4)
-            "opacities": opacities, np.array, (N, 1)
-        }
-        data_dict (Dict)
-        {
-            "images": torch.Tensor (M, 3, H, W) [0,1],
-            "depths": torch.Tensor (M, 1, H, W) ,
-            "pcds": torch.Tensor (M, 3, H, W) ,
-            "views": List[Dict] (M, ),
-            "frame_ids": torch.Tensor (M,),
-            "cam_names": List[str] (M,),
-        }
-        num_gaussian (int): if -1, use all points
-    Return:
-        eval_dict (Dict)
-        {
-            "psnr_list": torch.Tensor (M,)
-            "image_list": torch.Tensor (M, 3, H, W) [0,1],
-            "gs_image_list": torch.Tensor (M, 3, H, W) [0,1],
-        }
-    '''
-    psnr_list, image_list, gt_image_list = [], [], []
-    for idx_cam, cam_name in enumerate(data_dict['cam_names']):
-        render_dict = render_image(
-            gaussian,
-            data_dict['views'][idx_cam],
-            device=device,
-        )
-        image = render_dict['render'] # (3, h, w) [0,1] torch.Tensor
-        gt_image = data_dict['images'][idx_cam] # (3, h, w) [0,1] torch.Tensor
-        psnr = metric_utils.compute_psnr_ts(
-            einops.rearrange(image,  'c h w -> 1 h w c'),
-            einops.rearrange(gt_image,  'c h w -> 1 h w c'),
-        )
-        psnr_list.append(psnr)
-        image_list.append(image)
-        gt_image_list.append(gt_image)
-    return {
-        "psnr_list": psnr_list,
-        "image_list": image_list,
-        "gt_image_list": gt_image_list,
-    }
 
 def load_gaussian(ckpt_path: str):
     m = GaussianModel(sh_degree=0)

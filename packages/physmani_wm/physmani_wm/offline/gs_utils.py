@@ -17,6 +17,20 @@ from .general_utils import strip_symmetric, build_scaling_rotation, inverse_sigm
 from gsplat.rendering import rasterization as gsplat_rasterization
 import torch._dynamo as dynamo
 
+from physmani_wm.gs_utils import (
+    RGB2SH,
+    SH2RGB,
+    compute_local_rigidity_loss_sampled,
+    filter_gaussians,
+    gaussian,
+    l1_loss,
+    normalize_quaternion,
+    normalize_quaternion_np,
+    quaternion_multiply,
+    rotation_to_quaternion_wxyz,
+    rotation_to_quaternion_xyzw,
+)
+
 gsplat_rasterization = torch._dynamo.disable(gsplat_rasterization)
 
 C0 = 0.28209479177387814
@@ -48,116 +62,6 @@ C4 = [
     -1.7701307697799304,
     0.6258357354491761,
 ]
-
-def RGB2SH(rgb):
-    return (rgb - 0.5) / C0
-
-def SH2RGB(sh):
-    return sh * C0 + 0.5
-
-def quaternion_multiply(q1, q2):
-    w1, x1, y1, z1 = q1[..., 0], q1[..., 1], q1[..., 2], q1[..., 3]
-    w2, x2, y2, z2 = q2[..., 0], q2[..., 1], q2[..., 2], q2[..., 3]
-
-    w = w1 * w2 - x1 * x2 - y1 * y2 - z1 * z2
-    x = w1 * x2 + x1 * w2 + y1 * z2 - z1 * y2
-    y = w1 * y2 - x1 * z2 + y1 * w2 + z1 * x2
-    z = w1 * z2 + x1 * y2 - y1 * x2 + z1 * w2
-
-    return torch.stack((w, x, y, z), dim=-1)
-
-def normalize_quaternion(q):
-    return q / q.norm(dim=-1, keepdim=True)
-
-def normalize_quaternion_np(q):
-    return q / np.linalg.norm(q, axis=-1, keepdims=True)
-
-def rotation_to_quaternion_wxyz(R: torch.Tensor, eps=1e-8) -> torch.Tensor:
-    """
-    将形状为(K,3,3)的旋转矩阵转换为形状为(K,4)的四元数,顺序为wxyz。
-    
-    参数:
-        R (torch.Tensor): 输入旋转矩阵，形状为(K,3,3)
-        eps (float): 用于数值稳定性的小量,默认为1e-8
-    
-    返回:
-        torch.Tensor: 转换后的四元数，形状为(K,4),顺序为wxyz
-    """
-    K = R.shape[0]
-
-    tr = R[:, 0, 0] + R[:, 1, 1] + R[:, 2, 2]
-    
-    # 1. Calculate for tr > 0 case
-    S_tr = torch.sqrt(tr + 1.0 + eps) * 2.0
-    qw_tr = 0.25 * S_tr
-    qx_tr = (R[:, 2, 1] - R[:, 1, 2]) / (S_tr + eps)
-    qy_tr = (R[:, 0, 2] - R[:, 2, 0]) / (S_tr + eps)
-    qz_tr = (R[:, 1, 0] - R[:, 0, 1]) / (S_tr + eps)
-
-    # 2. Calculate for tr <= 0 cases
-    # Find max diagonal element index
-    diag = R.diagonal(dim1=1, dim2=2)
-    _, max_diag_idx = torch.max(diag, dim=1)
-
-    # Case 0: max_diag_idx == 0
-    val0 = 1.0 + R[:, 0, 0] - R[:, 1, 1] - R[:, 2, 2]
-    S0 = torch.sqrt(torch.clamp(val0, min=eps)) * 2.0
-    S0_safe = S0 + eps
-    qw_case0 = (R[:, 2, 1] - R[:, 1, 2]) / S0_safe
-    qx_case0 = 0.25 * S0
-    qy_case0 = (R[:, 0, 1] + R[:, 1, 0]) / S0_safe
-    qz_case0 = (R[:, 0, 2] + R[:, 2, 0]) / S0_safe
-
-    # Case 1: max_diag_idx == 1
-    val1 = 1.0 + R[:, 1, 1] - R[:, 0, 0] - R[:, 2, 2]
-    S1 = torch.sqrt(torch.clamp(val1, min=eps)) * 2.0
-    S1_safe = S1 + eps
-    qw_case1 = (R[:, 0, 2] - R[:, 2, 0]) / S1_safe
-    qx_case1 = (R[:, 0, 1] + R[:, 1, 0]) / S1_safe
-    qy_case1 = 0.25 * S1
-    qz_case1 = (R[:, 1, 2] + R[:, 2, 1]) / S1_safe
-
-    # Case 2: max_diag_idx == 2
-    val2 = 1.0 + R[:, 2, 2] - R[:, 0, 0] - R[:, 1, 1]
-    S2 = torch.sqrt(torch.clamp(val2, min=eps)) * 2.0
-    S2_safe = S2 + eps
-    qw_case2 = (R[:, 1, 0] - R[:, 0, 1]) / S2_safe
-    qx_case2 = (R[:, 0, 2] + R[:, 2, 0]) / S2_safe
-    qy_case2 = (R[:, 1, 2] + R[:, 2, 1]) / S2_safe
-    qz_case2 = 0.25 * S2
-
-    # 3. Combine results using masks (no explicit branching)
-    mask_tr = tr > 0
-    mask_case0 = max_diag_idx == 0
-    mask_case1 = max_diag_idx == 1
-    # mask_case2 is implied
-
-    # Selection for tr <= 0
-    qw_not_tr = torch.where(mask_case0, qw_case0, torch.where(mask_case1, qw_case1, qw_case2))
-    qx_not_tr = torch.where(mask_case0, qx_case0, torch.where(mask_case1, qx_case1, qx_case2))
-    qy_not_tr = torch.where(mask_case0, qy_case0, torch.where(mask_case1, qy_case1, qy_case2))
-    qz_not_tr = torch.where(mask_case0, qz_case0, torch.where(mask_case1, qz_case1, qz_case2))
-
-    # Final selection
-    qw = torch.where(mask_tr, qw_tr, qw_not_tr)
-    qx = torch.where(mask_tr, qx_tr, qx_not_tr)
-    qy = torch.where(mask_tr, qy_tr, qy_not_tr)
-    qz = torch.where(mask_tr, qz_tr, qz_not_tr)
-
-    # 4. Stack and normalize
-    quat = torch.stack([qw, qx, qy, qz], dim=1)
-    quat = quat / torch.norm(quat, dim=1, keepdim=True)
-
-    return quat
-
-def rotation_to_quaternion_xyzw(R):
-    """
-    Args:
-        R: torch.Tensor, shape (K, 3, 3)
-    Returns:
-        q: torch.Tensor, shape (K, 4,), (x, y, z, w)
-    """
-    return rotation_to_quaternion_wxyz(R)[:, [1, 2, 3, 0]]
 
 def quaternion_xyzw_to_matrix(r: torch.Tensor) -> torch.Tensor:
     """
@@ -199,65 +103,6 @@ def quaternion_wxyz_to_matrix(r: torch.Tensor) -> torch.Tensor:
     R[:, 2, 1] = 2 * (y*z + r*x)
     R[:, 2, 2] = 1 - 2 * (x*x + y*y)
     return R
-
-def l1_loss(network_output, gt):
-    return torch.abs((network_output - gt)).mean()
-
-def compute_local_rigidity_loss_sampled(
-    orig_xyz_sampled: torch.Tensor,
-    pred_xyz_sampled: torch.Tensor,
-    k: int = 20,
-) -> torch.Tensor:
-    """
-    Local Rigidity Loss (DefGS-style) with pre-sampled inputs.
-    This version accepts already-sampled tensors to avoid CUDAGraphs issues in torch.compile.
-    
-    Args:
-        orig_xyz_sampled: (M, 3) sampled canonical positions (already detached)
-        pred_xyz_sampled: (M, 3) sampled deformed positions (should carry gradients)
-        k: number of neighbors
-    Returns:
-        scalar tensor on same device as pred_xyz_sampled
-    """
-    if orig_xyz_sampled is None or pred_xyz_sampled is None:
-        device = pred_xyz_sampled.device if pred_xyz_sampled is not None else orig_xyz_sampled.device
-        return torch.zeros((), device=device)
-    if orig_xyz_sampled.numel() == 0 or pred_xyz_sampled.numel() == 0:
-        return torch.zeros((), device=pred_xyz_sampled.device)
-    if orig_xyz_sampled.shape[-1] != 3 or pred_xyz_sampled.shape[-1] != 3:
-        raise ValueError(f"Expected (M,3) xyz, got orig {tuple(orig_xyz_sampled.shape)}, pred {tuple(pred_xyz_sampled.shape)}")
-    if orig_xyz_sampled.shape[0] != pred_xyz_sampled.shape[0]:
-        raise ValueError(f"orig/pred must have same M, got {orig_xyz_sampled.shape[0]} vs {pred_xyz_sampled.shape[0]}")
-    
-    device = pred_xyz_sampled.device
-    M = orig_xyz_sampled.shape[0]
-    if M <= 1:
-        return torch.zeros((), device=device)
-    
-    # k must be <= M-1 (exclude self)
-    k_eff = int(min(max(k, 1), M - 1))
-    
-    # Pairwise distances in canonical space (M,M)
-    dist_o = torch.cdist(orig_xyz_sampled, orig_xyz_sampled)
-    knn_val, knn_idx = torch.topk(dist_o, k=k_eff + 1, dim=1, largest=False)
-    knn_idx = knn_idx[:, 1:]     # drop self
-    knn_dist_o = knn_val[:, 1:]  # (M,k)
-    
-    # Distances in deformed space for same neighbor pairs
-    neigh_p = pred_xyz_sampled[knn_idx]  # (M,k,3)
-    center_p = pred_xyz_sampled.unsqueeze(1)  # (M,1,3)
-    dist_p = torch.norm(center_p - neigh_p, dim=2)  # (M,k)
-    
-    return F.l1_loss(dist_p, knn_dist_o)
-
-def gaussian(window_size, sigma, device=None, dtype=None):
-    """创建高斯窗口，支持指定设备和数据类型，避免 CPU-GPU 传输"""
-    gauss = torch.tensor(
-        [math.exp(-(x - window_size // 2) ** 2 / float(2 * sigma ** 2)) for x in range(window_size)],
-        device=device,
-        dtype=dtype
-    )
-    return gauss / gauss.sum()
 
 def create_window(window_size, channel, device=None, dtype=None):
     """创建 SSIM 窗口，在指定设备上创建以避免 CPU-GPU 传输"""
@@ -317,27 +162,6 @@ def _ssim(img1, img2, window, window_size, channel, size_average=True):
         return ssim_map.mean()
     else:
         return ssim_map
-
-def filter_gaussians(camera, xyz=None):
-
-    valid_depth = torch.ones(
-        (xyz.shape[0]), device=xyz.device, dtype=torch.bool)
-
-    if 'R' in camera:
-        # transform points to camera space
-        R = torch.tensor(camera['R'], device=xyz.device, dtype=torch.float32)
-        T = torch.tensor(camera['T'], device=xyz.device, dtype=torch.float32)
-        # R is stored transposed due to 'glm' in CUDA code so we don't neet transopse here
-        xyz_cam = xyz @ R + T[None, :]
-
-        xyz_to_cam = torch.norm(xyz_cam, dim=1)
-
-        # project to screen space
-        valid_depth = xyz_cam[:, 2] > max(camera['znear'], 0.02)
-    else:
-        assert False
-
-    return valid_depth
 
 def render_image_gsplat(
         gaussians,

@@ -6,3 +6,8 @@ Thumbs.db
 
 # Generated method-specific checkouts created from the pinned source submodule.
 third_party/worktrees/
+
+# Python caches and generated package metadata.
+__pycache__/
+*.py[cod]
+*.egg-info/

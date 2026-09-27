@@ -14,8 +14,6 @@ from torch import nn
 from simple_knn._C import distCUDA2
 from . import common_utils, metric_utils
 from .general_utils import strip_symmetric, build_scaling_rotation, inverse_sigmoid, get_expon_lr_func, build_rotation
-from gsplat.rendering import rasterization as gsplat_rasterization
-import torch._dynamo as dynamo
 
 from physmani_wm.gs_utils import (
     RGB2SH,
@@ -33,9 +31,9 @@ from physmani_wm.gs_utils import (
     rotation_to_quaternion_wxyz,
     rotation_to_quaternion_xyzw,
     ssim,
+    render_image_gsplat,
 )
 
-gsplat_rasterization = torch._dynamo.disable(gsplat_rasterization)
 
 C0 = 0.28209479177387814
 C1 = 0.4886025119029199
@@ -107,165 +105,6 @@ def quaternion_wxyz_to_matrix(r: torch.Tensor) -> torch.Tensor:
     R[:, 2, 1] = 2 * (y*z + r*x)
     R[:, 2, 2] = 1 - 2 * (x*x + y*y)
     return R
-
-def render_image_gsplat(
-        gaussians,
-        viewmats,  # [B, 4, 4] batched view matrices
-        Ks,        # [B, 3, 3] batched intrinsics
-        device:torch.device,
-        bg_color:torch.Tensor=None,
-        dxyz=None,
-        drot=None,
-        sh_override=None,
-        gs_dict_add=None,
-        height: int = None,  # image height (required, assumed same for all views)
-        width: int = None,   # image width (required, assumed same for all views)
-        colors_precomputed=None,  # (N, D) 预计算的 RGB+Weight 等，D >= 3
-):
-    """
-    使用 gsplat.rasterization 进行 batched 渲染。
-
-    Args:
-        gaussians: GaussianModel
-        viewmats: [B, 4, 4] batched world-to-camera view matrices
-        Ks: [B, 3, 3] batched camera intrinsics
-        device: torch.device
-        bg_color: [3] background color tensor
-        dxyz: optional [N, 3] displacement
-        drot: optional [N, 4] rotation delta
-        gs_dict_add: optional additional gaussians dict
-        height: image height (required if not in viewpoint_camera)
-        width: image width (required if not in viewpoint_camera)
-        colors_precomputed: optional [N, D] precomputed colors (RGB+Weight), D >= 3
-
-    Returns:
-        {
-            "render": [B, 3, H, W],
-            "depth": [B, 1, H, W],
-            "weight": [B, 1, H, W] (if colors_precomputed is provided and D >= 4),
-        }
-    """
-    # 1. 背景色 & screenspace_points
-    bg_color = torch.tensor(
-        [1, 1, 1],
-        dtype=torch.float32,
-        device=device) if bg_color is None else bg_color
-
-    screenspace_points = torch.zeros_like(
-        gaussians.get_xyz,
-        dtype=gaussians.get_xyz.dtype,
-        requires_grad=True,
-        device=device,
-    )
-    try:
-        screenspace_points.retain_grad()
-    except Exception:
-        pass
-
-    # 2. 检查输入形状
-    B = viewmats.shape[0]
-    assert Ks.shape[0] == B, f"Ks batch size {Ks.shape[0]} != viewmats batch size {B}"
-    assert viewmats.shape == (B, 4, 4), f"viewmats shape {viewmats.shape} != (B, 4, 4)"
-    assert Ks.shape == (B, 3, 3), f"Ks shape {Ks.shape} != (B, 3, 3)"
-    assert height is not None and width is not None, "height and width must be provided"
-    height = int(height)
-    width = int(width)
-
-    # 3. 从 GaussianModel 取出参数，并处理 dxyz / drot / gs_dict_add
-    means3D = gaussians.get_xyz if dxyz is None else gaussians.get_xyz + dxyz
-    means2D = screenspace_points
-
-    # 与 render_image 一致：get_scaling / get_rotation / get_opacity / get_features
-    scales = gaussians.get_scaling
-    rotations = gaussians.get_rotation if drot is None \
-        else quaternion_multiply(drot, gaussians.get_rotation)
-    # gsplat.rasterization 期望 raw opacity [N]，然后内部 sigmoid，所以用 _opacity 并手动 sigmoid
-    opac_raw = gaussians._opacity  # [N, 1]
-    
-    # 如果提供了预计算的颜色，使用它并禁用 SH
-    if colors_precomputed is not None:
-        shs = colors_precomputed  # (N, D)
-        sh_degree_to_use = None
-    else:
-        shs = gaussians.get_features if sh_override is None else sh_override
-        sh_degree_to_use = gaussians.active_sh_degree
-
-    # 注意：在 batched 情况下，我们不对每个相机分别做可见性过滤
-    # 而是让 gsplat.rasterization 内部处理，或者使用所有相机的并集
-    # 这里先简化：不过滤，让所有 Gaussians 参与渲染
-    # 如果需要过滤，可以在调用前对每个相机分别过滤并取并集
-    if gs_dict_add is not None:
-        means3D = torch.cat([means3D, gs_dict_add['means3D']], dim=0)
-        means2D = torch.cat([means2D, gs_dict_add['means2D']], dim=0)
-        shs = torch.cat([shs, gs_dict_add['sh']], dim=0)
-        opac_raw = torch.cat([opac_raw, gs_dict_add['opacity']], dim=0)
-        scales = torch.cat([scales, gs_dict_add['scales']], dim=0)
-        rotations = torch.cat([rotations, gs_dict_add['rotations']], dim=0)
-
-    # 4. 调用 gsplat.rasterization（batched）
-    renders, alphas, _ = gsplat_rasterization(
-        means=means3D,
-        quats=rotations,
-        scales=scales,
-        opacities=torch.sigmoid(opac_raw.squeeze(-1)),  # [N, 1] -> [N] -> sigmoid
-        colors=shs,
-        sh_degree=sh_degree_to_use,
-        viewmats=viewmats,  # [B, 4, 4]
-        Ks=Ks,             # [B, 3, 3]
-        width=width,
-        height=height,
-        render_mode="RGB+ED",
-        packed=False,
-        absgrad=False,
-        sparse_grad=False,
-        rasterize_mode="classic",
-        distributed=False,
-        camera_model="pinhole",
-        with_ut=False,
-        with_eval3d=False,
-        near_plane=0.5,
-        far_plane=10.0
-    )
-    
-    # 根据 colors_precomputed 的通道数拆分结果
-    # 在 RGB+ED 模式下，renders 的输出是 [B, H, W, C+1]，其中 C 是 colors 的通道数，+1 是 depth
-    if colors_precomputed is not None and renders.shape[-1] == 5:
-        num_color_channels = colors_precomputed.shape[-1]  # 应该是 4 (RGB + Weight)
-        rgb = renders[..., :3]  # [B, H, W, 3]
-        weight = renders[..., 3:4]  # [B, H, W, 1]
-        # depth 在 RGB+ED 模式下，会在所有 colors 通道之后，即第 num_color_channels 个通道
-        depth = renders[..., num_color_channels:num_color_channels+1]  # [B, H, W, 1]
-    else:
-        # 原有逻辑：renders: [B, H, W, 4] (RGB + Depth)
-        rgb = renders[..., :3]  # [B, H, W, 3]
-        depth = renders[..., 3:4]  # [B, H, W, 1]
-        weight = None
-
-    # 背景合成（只对 RGB 做背景合成，weight 和 depth 保持原样）
-    bg = bg_color.view(1, 1, 1, 3)  # [1, 1, 1, 3]
-    rgb = rgb * alphas + bg * (1.0 - alphas)
-
-    # 转成 (B, C, H, W)
-    image_chw = rgb.permute(0, 3, 1, 2)  # [B, 3, H, W]
-    depth_chw = depth.permute(0, 3, 1, 2)  # [B, 1, H, W]
-    weight_chw = weight.permute(0, 3, 1, 2) if weight is not None else None  # [B, 1, H, W]
-
-    # 5. 可见性相关字段：为简单起见，认为所有高斯均可见，radii 为 0
-    # N = gaussians.get_xyz.shape[0]
-    # visibility_filter = torch.ones(N, dtype=torch.bool, device=device)
-    # radii_full = torch.zeros(N, dtype=torch.int32, device=device)
-
-    result = {
-        "render": image_chw,                # (B, 3, H, W)
-        # "viewspace_points": screenspace_points,
-        # "visibility_filter": visibility_filter,
-        # "depth_filter": visibility_filter,
-        # "radii": radii_full,
-        "depth": depth_chw,                 # (B, 1, H, W)
-    }
-    if weight_chw is not None:
-        result["weight"] = weight_chw  # (B, 1, H, W)
-    return result
 
 def render_image(
         gaussians,

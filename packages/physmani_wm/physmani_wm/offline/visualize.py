@@ -2,10 +2,10 @@ import re
 import fire
 from PIL import Image
 from pathlib import Path
-from ngv_utils import common_utils
+from . import common_utils
 import numpy as np
 from matplotlib import pyplot as plt
-from ngv_utils import metric_utils
+from . import metric_utils
 import torch
 import einops
 

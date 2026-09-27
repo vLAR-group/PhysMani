@@ -51,12 +51,12 @@ if __name__ == "__main__":
             print(cmd)
             os.system(cmd)
 
-            # cmd = f"CUDA_VISIBLE_DEVICES={gpu_map_dict[gpu_id]} python3 tools/visualize.py visualize_world_model_update \
-            #     logs/{exp}/ \
-            #     --num_cam=4 \
-            #     --num_future_frames=10"
-            # print(cmd)
-            # os.system(cmd)
+            cmd = f"CUDA_VISIBLE_DEVICES={gpu_map_dict[gpu_id]} python3 -m physmani_wm.offline.visualize visualize_world_model_update \
+                logs/{exp}/ \
+                --num_cam=4 \
+                --num_future_frames=10"
+            print(cmd)
+            os.system(cmd)
 
             # cmd = f"mkdir -p {wm_pred_save_dir}/analysis/"
             # print(cmd)

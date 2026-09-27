@@ -17,10 +17,10 @@ import time
 import uuid
 
 SCRIPT = Path(__file__).resolve()
-ROOT = SCRIPT.parents[3]
+OUTER_ROOT = SCRIPT.parents[3]
+ROOT = OUTER_ROOT / 'third_party' / 'updated_3d_diffuser_actor'
 RUNS = ROOT / 'eval_logs' / '_8gpu_runs'
 MODEL = 'diffusion_multitask-C120-B18-lr1e-4-2-H3-DT100'
-RELEASE_HEAD = 'd6e15abbbde45e92cf885671448600a3ff1b6d06'
 BASE_TASKS = [
     'beat_the_rotating_buzz', 'insert_onto_rotating_peg',
     'pick_moving_target_on_the_table', 'place_cups_on_rotating_frame',
@@ -151,7 +151,22 @@ def metrics(config, task):
     return found, invalid
 
 
-def preflight(expect_head=RELEASE_HEAD):
+def check_source_heads(expect_head, expect_outer_head):
+    heads = {}
+    for name, root, expected in (
+        ('head', ROOT, expect_head),
+        ('outer_head', OUTER_ROOT, expect_outer_head),
+    ):
+        actual = subprocess.check_output(
+            ['git', 'rev-parse', 'HEAD'], cwd=root, text=True).strip()
+        if actual != expected:
+            raise RuntimeError('Expected %s %s, got %s' % (name, expected, actual))
+        heads[name] = actual
+    return heads
+
+
+def preflight(expect_head, expect_outer_head):
+    heads = check_source_heads(expect_head, expect_outer_head)
     for tool in ('bash', 'taskset', 'conda', 'nvidia-smi', 'xvfb-run'):
         if not shutil.which(tool):
             raise RuntimeError('Required tool missing: ' + tool)
@@ -221,12 +236,9 @@ def preflight(expect_head=RELEASE_HEAD):
                 raise RuntimeError('Index differs from 40 raw episodes: ' + task)
             indexed_ids[task] = sorted((ep.parent.parent.name, ep.resolve().name) for ep in indexed)
         print('GPU%s NUMA%s CPUs=%s tasks=%s' % (gpu, node, lane['cpus'], lane['tasks']), flush=True)
-    head = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
-    if head != expect_head:
-        raise RuntimeError('Expected evaluation HEAD %s, got %s' % (expect_head, head))
     print('PASS: ckpt99999, 16 tasks x40, topology, environments and ports. No jobs launched.', flush=True)
     health_python = str(next(Path(x) / 'bin/python' for x in envs if Path(x).name == '3d_diffuser_actor'))
-    return indexed_ids, gpu_rows, head, health_python
+    return indexed_ids, gpu_rows, heads, health_python
 
 
 def lane_main(run, gpu):
@@ -344,11 +356,13 @@ def main():
         return
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--check', action='store_true', help='Preflight only; do not launch')
-    parser.add_argument('--expect-head', default=RELEASE_HEAD,
-                        help='Commit SHA the evaluation must run on (default: locked release HEAD)')
+    parser.add_argument('--expect-head', required=True,
+                        help='Expected inner updated_3d_diffuser_actor commit SHA')
+    parser.add_argument('--expect-outer-head', required=True,
+                        help='Expected outer PhysMani commit SHA')
     args = parser.parse_args()
     os.chdir(ROOT)
-    episode_ids, gpu_rows, head, health_python = preflight(args.expect_head)
+    episode_ids, gpu_rows, heads, health_python = preflight(args.expect_head, args.expect_outer_head)
     if args.check:
         return
     RUNS.mkdir(parents=True, exist_ok=True)
@@ -365,7 +379,8 @@ def main():
         output = ROOT / 'eval_logs' / ('physmani_test_ckpt99999_time5_camready_round' + round_id)
         output.mkdir()  # refuse reuse of any existing output directory
         config = {'run_id': run_id, 'round': round_id, 'created': time.time(), 'checkpoint': 99999,
-                  'seed': 0, 'target': 640, 'output': str(output), 'root': str(ROOT), 'head': head,
+                  'seed': 0, 'target': 640, 'output': str(output), 'root': str(ROOT), 'head': heads['head'],
+                  'outer_root': str(OUTER_ROOT), 'outer_head': heads['outer_head'],
                   'boot_id': Path('/proc/sys/kernel/random/boot_id').read_text().strip(),
                   'pid_namespace': os.readlink('/proc/self/ns/pid'), 'lanes': lanes_config(),
                   'episode_ids': episode_ids, 'gpus': gpu_rows, 'health_python': health_python,

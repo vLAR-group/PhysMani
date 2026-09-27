@@ -5,7 +5,7 @@ from pathlib import Path
 import random
 from torch.func import jacrev
 from torch import vmap
-from ngv_utils import gs_utils, metric_utils, common_utils, data_utils
+from . import gs_utils, metric_utils, common_utils, data_utils
 import einops
 import torch.nn.functional as F
 import pytorch3d.ops

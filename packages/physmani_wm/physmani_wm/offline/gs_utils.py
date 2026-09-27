@@ -13,7 +13,13 @@ from tqdm import tqdm
 from torch import nn
 from simple_knn._C import distCUDA2
 from . import common_utils, metric_utils
-from .general_utils import strip_symmetric, build_scaling_rotation, inverse_sigmoid, get_expon_lr_func, build_rotation
+from physmani_wm.general_utils import (
+    build_rotation,
+    build_scaling_rotation,
+    get_expon_lr_func,
+    inverse_sigmoid,
+    strip_symmetric,
+)
 
 from physmani_wm.gs_utils import (
     RGB2SH,
@@ -29,6 +35,8 @@ from physmani_wm.gs_utils import (
     normalize_quaternion,
     normalize_quaternion_np,
     quaternion_multiply,
+    quaternion_wxyz_to_matrix,
+    quaternion_xyzw_to_matrix,
     render_image,
     render_image_gsplat,
     rotation_to_quaternion_wxyz,
@@ -65,47 +73,6 @@ C4 = [
     -1.7701307697799304,
     0.6258357354491761,
 ]
-
-def quaternion_xyzw_to_matrix(r: torch.Tensor) -> torch.Tensor:
-    """
-    Convert quaternion to rotation matrix
-    Args:
-        r: (K, 4) [x, y, z, w]
-    Return:
-        R: (K, 3, 3)
-    """
-    return quaternion_wxyz_to_matrix(r[..., [3, 0, 1, 2]])
-
-def quaternion_wxyz_to_matrix(r: torch.Tensor) -> torch.Tensor:
-    """
-    Convert quaternion to rotation matrix
-    Args:
-        r: (K, 4) [w, x, y, z]
-    Return:
-        R: (K, 3, 3)
-    """
-    device = r.device
-    norm = torch.sqrt(r[:,0]*r[:,0] + r[:,1]*r[:,1] + r[:,2]*r[:,2] + r[:,3]*r[:,3])
-
-    q = r / norm[:, None]
-
-    R = torch.zeros((q.size(0), 3, 3), device=r.device, dtype=r.dtype)
-
-    r = q[:, 0]
-    x = q[:, 1]
-    y = q[:, 2]
-    z = q[:, 3]
-
-    R[:, 0, 0] = 1 - 2 * (y*y + z*z)
-    R[:, 0, 1] = 2 * (x*y - r*z)
-    R[:, 0, 2] = 2 * (x*z + r*y)
-    R[:, 1, 0] = 2 * (x*y + r*z)
-    R[:, 1, 1] = 1 - 2 * (x*x + z*z)
-    R[:, 1, 2] = 2 * (y*z - r*x)
-    R[:, 2, 0] = 2 * (x*z - r*y)
-    R[:, 2, 1] = 2 * (y*z + r*x)
-    R[:, 2, 2] = 1 - 2 * (x*x + y*y)
-    return R
 
 def construct_init_gaussian(
     data_dict: Dict,

@@ -20,7 +20,10 @@ import torch._dynamo as dynamo
 from physmani_wm.gs_utils import (
     RGB2SH,
     SH2RGB,
+    _ssim,
     compute_local_rigidity_loss_sampled,
+    compute_render_loss,
+    create_window,
     filter_gaussians,
     gaussian,
     l1_loss,
@@ -29,6 +32,7 @@ from physmani_wm.gs_utils import (
     quaternion_multiply,
     rotation_to_quaternion_wxyz,
     rotation_to_quaternion_xyzw,
+    ssim,
 )
 
 gsplat_rasterization = torch._dynamo.disable(gsplat_rasterization)
@@ -103,65 +107,6 @@ def quaternion_wxyz_to_matrix(r: torch.Tensor) -> torch.Tensor:
     R[:, 2, 1] = 2 * (y*z + r*x)
     R[:, 2, 2] = 1 - 2 * (x*x + y*y)
     return R
-
-def create_window(window_size, channel, device=None, dtype=None):
-    """创建 SSIM 窗口，在指定设备上创建以避免 CPU-GPU 传输"""
-    # 如果指定了设备，直接在设备上创建，避免 CPU->GPU 传输
-    if device is not None:
-        dtype = dtype if dtype is not None else torch.float32
-        _1D_window = gaussian(window_size, 1.5, device=device, dtype=dtype).unsqueeze(1)
-    else:
-        _1D_window = gaussian(window_size, 1.5).unsqueeze(1)
-    
-    _2D_window = _1D_window.mm(_1D_window.t()).float().unsqueeze(0).unsqueeze(0)
-    window = _2D_window.expand(channel, 1, window_size, window_size).contiguous()
-    
-    # 如果之前没有指定设备，现在移动
-    if device is not None and window.device != device:
-        window = window.to(device=device, dtype=dtype)
-    elif dtype is not None and window.dtype != dtype:
-        window = window.to(dtype=dtype)
-    
-    return window
-
-# Cache for SSIM windows to avoid repeated CPU->GPU transfers
-_ssim_window_cache = {}
-
-def ssim(img1, img2, window_size=11, size_average=True):
-    channel = img1.size(-3)
-    device = img1.device
-    dtype = img1.dtype
-    
-    # Use cached window if available
-    cache_key = (window_size, channel, device, dtype)
-    if cache_key not in _ssim_window_cache:
-        _ssim_window_cache[cache_key] = create_window(window_size, channel, device, dtype)
-    window = _ssim_window_cache[cache_key]
-
-    return _ssim(img1, img2, window, window_size, channel, size_average)
-
-
-def _ssim(img1, img2, window, window_size, channel, size_average=True):
-    mu1 = F.conv2d(img1, window, padding=window_size // 2, groups=channel)
-    mu2 = F.conv2d(img2, window, padding=window_size // 2, groups=channel)
-
-    mu1_sq = mu1.pow(2)
-    mu2_sq = mu2.pow(2)
-    mu1_mu2 = mu1 * mu2
-
-    sigma1_sq = F.conv2d(img1 * img1, window, padding=window_size // 2, groups=channel) - mu1_sq
-    sigma2_sq = F.conv2d(img2 * img2, window, padding=window_size // 2, groups=channel) - mu2_sq
-    sigma12 = F.conv2d(img1 * img2, window, padding=window_size // 2, groups=channel) - mu1_mu2
-
-    C1 = 0.01 ** 2
-    C2 = 0.03 ** 2
-
-    ssim_map = ((2 * mu1_mu2 + C1) * (2 * sigma12 + C2)) / ((mu1_sq + mu2_sq + C1) * (sigma1_sq + sigma2_sq + C2))
-
-    if size_average:
-        return ssim_map.mean()
-    else:
-        return ssim_map
 
 def render_image_gsplat(
         gaussians,
@@ -479,68 +424,6 @@ def construct_init_gaussian(
             "rotations": rotations,
             "opacities": opacities,
         }
-
-def compute_render_loss(
-    image: torch.Tensor,
-    depth: torch.Tensor,
-    gt_image: torch.Tensor,
-    gt_depth: torch.Tensor,
-    lambda_dssim: float,
-    lambda_depth: float,
-    weight_image: torch.Tensor = None,
-    canon_means_sampled: torch.Tensor = None,
-    deform_means_sampled: torch.Tensor = None,
-    rigid_weights_sampled: torch.Tensor = None,
-    lambda_rigid: float = 0.0,
-    rigid_k: int = 20,
-) -> torch.Tensor:
-    '''
-    Args:
-        image: torch.Tensor, (B, C, H, W)
-        depth: torch.Tensor, (B, C, H, W)
-        gt_image: torch.Tensor, (B, C, H, W)
-        gt_depth: torch.Tensor, (B, C, H, W)
-        lambda_dssim: float,
-        lambda_depth: float,
-        canon_means_sampled: (M, 3) sampled canonical gaussian centers (t=0), pre-sampled outside torch.compile
-        deform_means_sampled: (M, 3) sampled deformed gaussian centers (current t), pre-sampled outside torch.compile
-        lambda_rigid: weight for local rigidity loss (0 disables)
-        rigid_k: number of neighbors for local rigidity loss
-    '''
-    w = weight_image
-
-    # RGB loss (optionally weighted)
-    if w is None:
-        Ll1 = l1_loss(image, gt_image)
-        image_loss = (1.0 - lambda_dssim) * Ll1 + lambda_dssim * (1.0 - ssim(image, gt_image))
-    else:
-        Ll1 = (image - gt_image).abs()
-        ssim_val = 1 - ssim(image, gt_image, size_average=False)
-        image_loss = (1.0 - lambda_dssim) * Ll1 + lambda_dssim * ssim_val
-        image_loss = w * image_loss
-        image_loss = image_loss.mean()
-
-    # Depth loss (optionally weighted)
-    if w is None:
-        Ll1 = l1_loss(depth, gt_depth)
-        depth_loss = (1.0 - lambda_dssim) * Ll1 + lambda_dssim * (1.0 - ssim(depth, gt_depth))
-    else:
-        Ll1 = (depth - gt_depth).abs()
-        ssim_val = 1 - ssim(depth, gt_depth, size_average=False)
-        depth_loss = (1.0 - lambda_dssim) * Ll1 + lambda_dssim * ssim_val
-        depth_loss = w * depth_loss
-        depth_loss = depth_loss.mean()
-    rigidity_loss = 0.0
-    if lambda_rigid is not None and float(lambda_rigid) > 0.0:
-        if canon_means_sampled is not None and deform_means_sampled is not None:
-            rigidity_loss = compute_local_rigidity_loss_sampled(
-                orig_xyz_sampled=canon_means_sampled,
-                pred_xyz_sampled=deform_means_sampled,
-                k=rigid_k,
-            )
-            
-    loss = image_loss + lambda_depth * depth_loss + float(lambda_rigid) * rigidity_loss
-    return loss
 
 def train_canonical_gaussian(
     gs_dict: Dict,

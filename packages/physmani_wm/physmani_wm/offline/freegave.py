@@ -12,69 +12,10 @@ import pytorch3d.ops
 import open3d as o3d
 import numpy as np
 from sklearn.cluster import DBSCAN
-
-def compute_icp_svd(
-    source: torch.Tensor,
-    target: torch.Tensor,
-)-> Tuple[torch.Tensor, torch.Tensor]:
-    '''
-    Args:
-        source: torch.Tensor, shape (N, 3)
-        target: torch.Tensor, shape (N, 3)
-    Returns:
-        R: torch.Tensor, shape (3, 3)
-        t: torch.Tensor, shape (3,)
-    '''
-    # 计算质心
-    source_center = source.mean(dim=0)
-    target_center = target.mean(dim=0)
-    # 去中心化
-    source_centered = source - source_center
-    target_centered = target - target_center
-    # SVD 求解旋转
-    H = source_centered.t() @ target_centered
-    U, S, Vh = torch.linalg.svd(H, full_matrices=False)
-    R = Vh.t() @ U.t()
-    # 保证右手系
-    if torch.det(R) < 0:
-        Vh[-1, :] *= -1
-        R = Vh.t() @ U.t()
-    # 平移
-    t = target_center - R @ source_center
-    return R.float(), t.float()
-
-def sample_for_rigidity_loss(
-    canon_means_full: torch.Tensor,
-    deform_means_full: torch.Tensor,
-    weights_full: Optional[torch.Tensor] = None,
-    sample_size: int = 2000,
-) -> Tuple[torch.Tensor, torch.Tensor, Optional[torch.Tensor]]:
-    """
-    Sample canonical and deformed means for rigidity loss computation.
-    Sampling is done outside torch.compile to avoid CUDAGraphs issues.
-    
-    Args:
-        canon_means_full: (N, 3) canonical gaussian centers
-        deform_means_full: (N, 3) deformed gaussian centers (canonical + dxyz)
-        sample_size: target number of samples (default 2000)
-    
-    Returns:
-        (canon_means_sampled, deform_means_sampled, weights_sampled)
-    """
-    N = canon_means_full.shape[0]
-    M = int(min(max(sample_size, 2), N))
-    
-    if M < N:
-        idx = torch.randperm(N, device=canon_means_full.device)[:M]
-        canon_means_sampled = canon_means_full.detach()[idx]
-        deform_means_sampled = deform_means_full[idx]
-        weights_sampled = None if weights_full is None else weights_full.detach()[idx]
-    else:
-        canon_means_sampled = canon_means_full.detach()
-        deform_means_sampled = deform_means_full
-        weights_sampled = None if weights_full is None else weights_full.detach()
-    
-    return canon_means_sampled, deform_means_sampled, weights_sampled
+from physmani_wm.freegave import (
+    compute_icp_svd,
+    sample_for_rigidity_loss,
+)
 
 class FreeGave(nn.Module):
     def __init__(

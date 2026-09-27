@@ -62,8 +62,12 @@ def read_pkl(path: Path):
     return data
 
 
-def read_image(path: Path):
-    return np.array(Image.open(path))
+def read_image(path: str) -> np.ndarray:
+    """
+    Reads an image from the given path and returns it as a numpy array.
+    """
+    with Image.open(path) as img:
+        return np.array(img)
 
 
 def write_image(image: np.ndarray, path: Path):

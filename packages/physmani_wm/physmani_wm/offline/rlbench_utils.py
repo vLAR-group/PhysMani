@@ -7,12 +7,13 @@ from rlbench.backend.utils import image_to_float_array
 from rlbench.backend.const import DEPTH_SCALE
 from scipy.spatial.transform import Rotation
 from . import common_utils, gs_utils
+from physmani_bench.io_utils import read_pkl
 
 def get_eepose_openness_and_joints(
     low_dim_obs_path: str,
     frame_id: int = 0,
 ) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
-    data = common_utils.read_pkl(low_dim_obs_path)
+    data = read_pkl(low_dim_obs_path)
     gripper_pose = data._observations[frame_id].gripper_pose
     gripper_pose[3:] = gs_utils.normalize_quaternion_np(gripper_pose[3:])
     gripper_open = data._observations[frame_id].gripper_open
@@ -24,7 +25,7 @@ def get_eepose_openness_and_joints(
     )
 
 def get_cam_param(low_dim_obs_path: str, cam_name: str, frame_id: int = 0) -> Dict:
-    data = common_utils.read_pkl(low_dim_obs_path)
+    data = read_pkl(low_dim_obs_path)
     misc_dict = data._observations[frame_id].misc
     return {
         "intrinsics": misc_dict[f'{cam_name}_camera_intrinsics'],

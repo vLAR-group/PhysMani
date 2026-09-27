@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "physmani-policy"
+version = "0.1.0"
+description = "PhysMani policy models and online inference"
+requires-python = ">=3.8"
+dependencies = [
+    "physmani-bench==0.1.0",
+    "numpy",
+    "torch",
+    "torchvision",
+    "einops",
+    "diffusers==0.34.0",
+    "flash-attn==2.5.9.post1",
+    "clip @ git+https://github.com/openai/CLIP.git@d05afc436d78f1c48dc0dbf8e5980a9d471f35f6",
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["physmani_policy*"]

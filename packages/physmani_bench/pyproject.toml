@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "physmani-bench"
+version = "0.1.0"
+description = "PhysMani benchmark contracts and environment tools"
+requires-python = ">=3.8"
+dependencies = [
+    "numpy",
+    "torch",
+    "scipy",
+    "Pillow",
+    "matplotlib",
+    "h5py",
+    "einops",
+    "open3d",
+    "tqdm",
+    "msgpack",
+    "websockets==13.1",
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["physmani_bench*"]
+
+[tool.setuptools.package-data]
+"physmani_bench.resources" = ["episodes.json"]

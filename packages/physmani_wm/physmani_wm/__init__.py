@@ -1,0 +1,1 @@
+"""PhysMani world model integration."""

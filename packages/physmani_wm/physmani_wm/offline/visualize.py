@@ -9,6 +9,58 @@ from ngv_utils import metric_utils
 import torch
 import einops
 
+def get_metric_list(metric_dict, num_extrapolate, key_word):
+    frame_id_list = [
+        k for k in metric_dict
+        if key_word in k and key_word != k
+    ]
+    frame_id_list = list(set([
+        float(re.search(key_word+r"([\d.]+)_([\d.]+)", k).group(1))
+        for k in frame_id_list
+    ]))
+    psnr_list = []
+    for frame_id in frame_id_list:
+        psnr_list_ = []
+        tar_frame_id_list = []
+        for k, v in metric_dict.items():
+            if f"{key_word}{frame_id}" not in k:
+                # no cano frame
+                continue
+            tar_frame_id = re.search(key_word+r"([\d.]+)_([\d.]+)", k).group(2)
+            if float(frame_id) == float(tar_frame_id):
+                # no current frame
+                continue
+            if (num_extrapolate is not None) and \
+                (float(tar_frame_id) > float(frame_id) + num_extrapolate):
+                # no future out of num_extrapolate frames
+                continue
+            v_arr = np.array(v)
+            assert v_arr.flatten().shape[0] == 4
+            psnr_list_.append(v_arr.flatten()[-1])
+            tar_frame_id_list.append(tar_frame_id)
+        print(f"compute {key_word} for frame_id={frame_id} with {tar_frame_id_list}")
+        psnr_list.append(np.mean(psnr_list_))
+    return psnr_list, frame_id_list
+
+def get_psnr_list(metric_dict, num_extrapolate):
+    return get_metric_list(metric_dict, num_extrapolate, key_word="psnr_cano")
+
+def get_derr_list(metric_dict, num_extrapolate):
+    return get_metric_list(metric_dict, num_extrapolate, key_word="derr_cano")
+
+def get_training_curve_list(metric_dict, key_word):
+    key_list = [
+        k for k in metric_dict
+        if key_word in k
+    ]
+    iter_list, val_list = [], []
+    for key in key_list:
+        iter = float(re.search(key_word+r"_([\d.]+)", key).group(1))
+        val = metric_dict[key][0]
+        iter_list.append(iter)
+        val_list.append(val)
+    return val_list, iter_list
+
 def get_time_dict(metric_dict):
     avr_time_dict, times_dict = {}, {}
     for k in [
@@ -167,6 +219,225 @@ class Runner:
             str(Path(log_dir) / f"analysis/world_model_update_{num_future_frames}.pkl"),
         )
         return
+
+    def analyze_metric(
+        self,
+        metric_json: str,
+        num_extrapolate: int = None,
+    ):
+        '''
+        python3 tools/visualize.py analyze_metric \
+            --metric_json=logs/exp_reach_single_bouncing_ball_ep0_1010_20250718_005dt/metric_dict.json \
+            --num_extrapolate=10
+        '''
+        # load metric_json
+        metric_dict = common_utils.read_json(metric_json)
+        args = metric_dict['args'][0]
+        log_dir = args['log_dir']
+        # compute psnr and plot
+        print(f"psnr cano: {np.mean(metric_dict['psnr_cano']):.3f}")
+
+        time_dict = get_time_dict(metric_dict)
+        psnr_list, frame_id_list = get_psnr_list(metric_dict, num_extrapolate)
+        derr_list, frame_id_list = get_derr_list(metric_dict, num_extrapolate)
+        network_loss_list, network_loss_iter_list = get_training_curve_list(metric_dict, "network_loss")
+        gaussian_loss_list, gaussian_loss_iter_list = get_training_curve_list(metric_dict, "gaussian_loss")
+        network_vel_lr_list, network_vel_lr_iter_list = get_training_curve_list(metric_dict, "network_vel_lr")
+        network_deform_lr_list, network_deform_lr_iter_list = get_training_curve_list(metric_dict, "network_deform_lr")
+        gaussian_xyz_lr_list, gaussian_xyz_lr_iter_list = get_training_curve_list(metric_dict, "gaussian_xyz_lr")
+        # plot PSNR values
+        # 创建图形和子图
+        fig, axs = plt.subplots(6, 1, figsize=(20, 20))
+
+        # 绘制 PSNR 值
+        axs[0].plot(frame_id_list, psnr_list, marker='o', label=Path(metric_json).parent.name)
+        axs[0].set_title(f'PSNR over future frames, num_extra.={num_extrapolate}')
+        axs[0].set_xlabel('Frame ID')
+        axs[0].set_ylabel('PSNR')
+        axs[0].legend()
+        axs[0].grid(True)
+
+        axs[1].plot(frame_id_list, derr_list, marker='o', label=Path(metric_json).parent.name)
+        axs[1].set_title(f'Depth Error (l2) over future frames, num_extra.={num_extrapolate}')
+        axs[1].set_xlabel('Frame ID')
+        axs[1].set_ylabel('Depth Error')
+        axs[1].legend()
+        axs[1].grid(True)
+        # TODO: draw network_loss_list, gaussian_loss_list, network_vel_lr_list, network_deform_lr_list, gaussian_xyz_lr_list
+        # in 5 more subplots, each x axis is the corresponding *_iter_list.
+
+        # Plot Network Loss
+        axs[2].plot(network_loss_iter_list, network_loss_list, marker='o', label='Network Loss')
+        axs[2].set_title('Network Loss over Iterations')
+        axs[2].set_xlabel('Iterations')
+        axs[2].set_ylabel('Network Loss')
+        axs[2].legend()
+        axs[2].grid(True)
+
+        # Plot Gaussian Loss
+        axs[3].plot(gaussian_loss_iter_list, gaussian_loss_list, marker='o', label='Gaussian Loss')
+        axs[3].set_title('Gaussian Loss over Iterations')
+        axs[3].set_xlabel('Iterations')
+        axs[3].set_ylabel('Gaussian Loss')
+        axs[3].legend()
+        axs[3].grid(True)
+
+        # Plot Learning Rates
+        axs[4].plot(network_vel_lr_iter_list, network_vel_lr_list, marker='o', label='Network Velocity LR')
+        axs[4].plot(network_deform_lr_iter_list, network_deform_lr_list, marker='o', label='Network Deform LR')
+        axs[4].plot(gaussian_xyz_lr_iter_list, gaussian_xyz_lr_list, marker='o', label='Gaussian XYZ LR')
+        axs[4].set_title('Learning Rates over Iterations')
+        axs[4].set_xlabel('Iterations')
+        axs[4].set_ylabel('Learning Rate')
+        axs[4].legend()
+        axs[4].grid(True)
+
+        # 添加文本信息到第二个子图
+        axs[5].axis('off')  # 关闭轴以便显示文本
+        str_list = [f'Comparison of Metrics: \n']
+        
+        str_list.append(f'Label: {Path(metric_json).parent.name}')
+        for k in [
+            'time_warmup', 'time_warmup_gaussian',
+            'time_increment', 'time_increment_gaussian',
+            'time_extropolate', 'time_render',
+        ]:
+            str_list.append(f"{k}: {time_dict[f'avr_{k}']:.3f} s x {time_dict[f'times_{k}']},")
+        str_list.append("\n")
+
+        textstr = ' '.join(str_list)
+
+        axs[2].text(
+            0.5, 0.5,
+            textstr,
+            fontsize=12,
+            ha='center',
+            va='center',
+            wrap=True,
+        )
+        save_path = Path(log_dir) / "compare_plot.png"
+        plt.tight_layout()  # 调整布局以防止重叠
+        plt.savefig(save_path)
+        print(f"PSNR plot saved successfully at: {save_path}")
+
+        # generate visualization gif
+        for frame_id in frame_id_list:
+            if float(frame_id) < args['cano_frame_id'] + args.get('num_warmup_ids', 0):
+                stage = 'warmup'
+            else:
+                stage = 'increment'
+            image_list_pattern = Path(log_dir)/'eval'/f'*_{stage}_{frame_id}.png'
+            image_files = list(image_list_pattern.parent.glob(image_list_pattern.name))
+            image_files = sorted(image_files, key=lambda x: float(x.stem.split('_')[0]))
+            if num_extrapolate is not None:
+                image_files = [
+                    itm for itm in image_files
+                    if float(itm.stem.split('_')[0]) <= float(frame_id) + num_extrapolate
+                    # only future frames
+                ]
+            # Open images
+            images = [Image.open(img_file) for img_file in image_files]
+            # Save as GIF
+            save_path = Path(log_dir) / f"{stage}_{frame_id}.gif"
+            images[0].save(
+                save_path,
+                save_all=True,
+                append_images=images[1:],
+                duration=100, # (ms)
+                loop=0,
+                format="GIF",
+            )
+            print(f"Vis gif plot saved successfully at: {save_path}")
+        return
+    
+    def compare_psnr_plots(
+            self,
+            num_extrapolate,
+            save_dir,
+            metric_jsons_str,
+    ):
+        '''
+        python3 tools/visualize.py compare_psnr_plots \
+            --num_extrapolate=10 \
+            --save_dir=./ \
+            --metric_jsons_str "\
+            logs/gen_data_train_reach_single_moving_target_on_the_table_ep0_baseline/metric_dict.json;\
+            logs/gen_data_train_reach_single_moving_target_on_the_table_ep0_baseline/metric_dict.json"
+        '''
+        metric_jsons = [itm.strip() for itm in metric_jsons_str.split(';')]
+        psnr_lists = []
+        derr_lists = []
+        frame_id_lists = []
+        time_dicts = []
+
+        # 读取每个 metric_json 文件并处理
+        for metric_json in metric_jsons:
+            metric_dict = common_utils.read_json(metric_json)
+            # psnr_list, frame_id_list = get_psnr_list(metric_dict, num_extrapolate)
+            # derr_list, frame_id_list = get_derr_list(metric_dict, num_extrapolate)
+            time_dict = get_time_dict(metric_dict)
+            analysis_pkl_path = Path(metric_json).parent / "analysis" / f"world_model_update_{num_extrapolate}.pkl"
+            pkl_dict = common_utils.read_pkl(str(analysis_pkl_path))
+            psnr_list = pkl_dict["psnr_list"]
+            derr_list = pkl_dict["derr_list"]
+            frame_id_list = pkl_dict["step_list"]
+            
+            psnr_lists.append(psnr_list)
+            derr_lists.append(derr_list)
+            frame_id_lists.append(frame_id_list)
+            time_dicts.append(time_dict)
+
+        # 创建图形和子图
+        fig, axs = plt.subplots(3, 1, figsize=(20, 10))
+
+        # 绘制 PSNR 值
+        for i, psnr_list in enumerate(psnr_lists):
+            axs[0].plot(frame_id_lists[i], psnr_list, marker='o', label=Path(metric_jsons[i]).parent.name)
+        for i, derr_list in enumerate(derr_lists):
+            axs[1].plot(frame_id_lists[i], derr_list, marker='o', label=Path(metric_jsons[i]).parent.name)
+        
+        axs[0].set_title(f'PSNR over future frames, num_extra.={num_extrapolate}')
+        axs[0].set_xlabel('Frame ID')
+        axs[0].set_ylabel('PSNR')
+        axs[0].legend()
+        axs[0].grid(True)
+
+        axs[1].set_title(f'Depth Error (l2) over future frames, num_extra.={num_extrapolate}')
+        axs[1].set_xlabel('Frame ID')
+        axs[1].set_ylabel('Depth Error')
+        axs[1].legend()
+        axs[1].grid(True)
+
+        # 添加文本信息到第二个子图
+        axs[2].axis('off')  # 关闭轴以便显示文本
+        str_list = [f'Comparison of Metrics: \n']
+        
+        for i, time_dict in enumerate(time_dicts):
+            str_list.append(f'Label {i + 1}: {Path(metric_jsons[i]).parent.name}')
+            for k in [
+                'time_warmup', 'time_warmup_gaussian',
+                'time_increment', 'time_increment_gaussian',
+                'time_extropolate', 'time_render',
+            ]:
+                str_list.append(f"{k}: {time_dict[f'avr_{k}']:.3f} s x {time_dict[f'times_{k}']},")
+            str_list.append("\n")
+
+        textstr = ' '.join(str_list)
+
+        axs[2].text(
+            0.5, 0.5,
+            textstr,
+            fontsize=12,
+            ha='center',
+            va='center',
+            wrap=True,
+        )
+
+        # 保存图形
+        save_path = Path(save_dir) / "compare_plot.png"
+        plt.tight_layout()  # 调整布局以防止重叠
+        plt.savefig(save_path)
+        print(f"PSNR plot saved successfully at: {save_path}")
 
 if __name__ == "__main__":
     fire.Fire(Runner)

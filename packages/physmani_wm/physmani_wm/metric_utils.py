@@ -4,14 +4,17 @@ import time
 from physmani_bench import io_utils as common_utils
 from torch.utils.tensorboard import SummaryWriter
 class MetricLogger:
-    def __init__(self, log_dir):
+    def __init__(self, log_dir, enable_log: bool = True):
         self._data = {}
         self._t0_dict = {}
         self._log_dir = log_dir
         self._tb_writer = SummaryWriter(log_dir)
+        self._enable_log = enable_log
         return
     
     def tik(self, name: str):
+        if not self._enable_log:
+            return
         assert name not in self._t0_dict
         if torch.cuda.is_available():
             torch.cuda.synchronize()
@@ -19,6 +22,8 @@ class MetricLogger:
         return
     
     def tok(self, name: str):
+        if not self._enable_log:
+            return
         assert name in self._t0_dict
         if torch.cuda.is_available():
             torch.cuda.synchronize()
@@ -38,6 +43,8 @@ class MetricLogger:
         return
     
     def log_tb(self, name: str, iter: int, val: float):
+        if not self._enable_log:
+            return
         self._tb_writer.add_scalar(name, val, iter)
         return
     
@@ -45,7 +52,6 @@ class MetricLogger:
         if path is None:
             path = Path(self.log_dir) / "metric_dict.json"
         common_utils.write_json(self._data, path)
-    
 
 def compute_psnr(est: np.ndarray, gt: np.ndarray) -> float:
     '''

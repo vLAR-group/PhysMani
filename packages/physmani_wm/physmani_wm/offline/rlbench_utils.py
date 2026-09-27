@@ -6,7 +6,7 @@ from pyrep.objects import VisionSensor
 from rlbench.backend.utils import image_to_float_array
 from rlbench.backend.const import DEPTH_SCALE
 from scipy.spatial.transform import Rotation
-from . import common_utils
+from physmani_bench import io_utils
 from physmani_wm import gs_utils
 from physmani_bench.io_utils import read_pkl
 
@@ -57,7 +57,7 @@ def get_cam_param_from_txt(pose_path: str) -> Dict:
     }
 
 def read_depth(path: str, cam_param_dict: Dict, bool_metric: bool=False) -> np.ndarray:
-    depth = image_to_float_array(common_utils.read_image(path), DEPTH_SCALE)
+    depth = image_to_float_array(io_utils.read_image(path), DEPTH_SCALE)
     if bool_metric:
         near = cam_param_dict['near']
         far = cam_param_dict['far']

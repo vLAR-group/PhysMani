@@ -1,12 +1,14 @@
 
 from pathlib import Path
-from . import rlbench_utils, common_utils
+from . import rlbench_utils
+from physmani_bench import io_utils
 import einops
 from typing import Dict, List, Any
 import torch
 from tqdm import tqdm
 from torch.utils.data import Dataset
 from torch.utils.data import DataLoader
+from physmani_wm.sampling import sample_points
 
 ARM2Joint = {
     (46, 0, 0): -1, # base
@@ -111,7 +113,7 @@ def read_one_frame(
                 cam_param_dict = rlbench_utils.get_cam_param_from_txt(pose_path)
             else:
                 pose_path = Path(episode_dir) / f"nerf_data/{frame_id}/poses/{cam_name}.pkl"
-                view_dict = common_utils.read_pkl(pose_path)
+                view_dict = io_utils.read_pkl(pose_path)
                 cam_param_dict = {
                     'intrinsics': view_dict['intrinsic'],
                     'extrinsics': view_dict['extrinsic'],
@@ -122,9 +124,9 @@ def read_one_frame(
         else:
             err_msg = f"Error: Cannot recognize cam_name={cam_name}"
             raise RuntimeError(err_msg)
-        image = common_utils.read_image(image_path)
+        image = io_utils.read_image(image_path)
         image = einops.rearrange(image, 'h w c -> 1 c h w') / 255.0
-        mask = common_utils.read_image(mask_path)
+        mask = io_utils.read_image(mask_path)
         mask = einops.rearrange(mask, 'h w c -> 1 c h w')
         depth_m = rlbench_utils.read_depth(depth_path, cam_param_dict, bool_metric=True)
         pcd = rlbench_utils.convert_depth_to_point_cloud(depth_m, cam_param_dict)
@@ -245,7 +247,7 @@ class PretrainDataset(Dataset):
         rgb = einops.rearrange(data_dict['images'], 'm c h w -> (m h w) c')
         
         # Sample points from the point cloud
-        select_index = common_utils.sample_points(N=xyz.shape[0], target_N=self._num_points)
+        select_index = sample_points(N=xyz.shape[0], target_N=self._num_points)
         xyz = xyz[select_index]
         rgb = rgb[select_index]
         

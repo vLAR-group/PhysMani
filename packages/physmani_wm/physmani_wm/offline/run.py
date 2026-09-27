@@ -5,12 +5,13 @@ import numpy as np
 from typing import List, Dict, Tuple
 from pathlib import Path
 import inspect
-from . import common_utils, metric_utils, data_utils
-from physmani_wm import gs_utils
-from .freegave import FreeGave
+from . import common_utils, data_utils
+from physmani_wm import gs_utils, metric_utils
+from physmani_wm.freegave import FreeGave
 from tqdm import tqdm
 import re
 import einops
+from physmani_bench import io_utils
 
 def get_eval_dict_save_name(cur_t: float, tar_t: float, unnormalize_fid_fn) -> str:
     cur_step = unnormalize_fid_fn(cur_t)
@@ -68,7 +69,7 @@ def visualize_evaluation_result(
         vis_image = np.concatenate([image, gt_image, vis_depth], axis=0)
         vis_image_list.append(vis_image)
     vis_image = np.concatenate(vis_image_list, axis=1)
-    common_utils.write_image(vis_image, save_path)
+    io_utils.write_image(vis_image, save_path)
     return
 
 class Runner:
@@ -172,7 +173,6 @@ class Runner:
             lambda_dssim=0.2,
             lambda_depth=1.0,
             network_ckpt_path=pretrain_ckpt_path,
-            device=device,
         ).to(device)
         model.segment_gaussian(data_dict_cano)
         model.init_gaussian_weights()
@@ -324,7 +324,7 @@ class Runner:
                 "eepose": model.eepose.clone(),
                 "openness": model.openness.clone(),
             }
-            common_utils.write_pkl(data_dict, Path(log_dir) / f"data_dict_cur_t{cur_t:.3f}.pkl")
+            io_utils.write_pkl(data_dict, Path(log_dir) / f"data_dict_cur_t{cur_t:.3f}.pkl")
             # render velmap and save as npz
             data_dict_ = {
                 "frame_ids": torch.ones(num_cam, device=device) * (cur_t),
@@ -352,7 +352,7 @@ class Runner:
             save_dir_ = Path(save_dir) / f'{task}/all_variations/episodes/{episode}'
             Path(save_dir_).mkdir(parents=True, exist_ok=True)
             save_name = get_vmap_dict_save_name(cur_t, tar_t, unnormalize_fid_fn)
-            common_utils.write_npz(
+            io_utils.write_npz(
                 save_dict,
                 Path(save_dir_) / save_name,
             )
@@ -429,7 +429,7 @@ class Runner:
                     del save_dict["depth_m"]
                     save_name = get_eval_dict_save_name(cur_t, tar_t, unnormalize_fid_fn)
                     save_name = save_name.replace('.pkl', '.npz')
-                    common_utils.write_npz(
+                    io_utils.write_npz(
                         save_dict,
                         Path(save_dir_) / save_name,
                     )
@@ -437,11 +437,11 @@ class Runner:
                 "image_list": image_list,
                 "depth_list": depth_list,
             }
-            common_utils.write_pkl(eval_dict, Path(log_dir) / f"eval_dict_cur_t{cur_t:.3f}.pkl")
+            io_utils.write_pkl(eval_dict, Path(log_dir) / f"eval_dict_cur_t{cur_t:.3f}.pkl")
         
         model.save_ckpt(Path(log_dir)/ f"freegave.ckpt")
         metric_logger.save(Path(log_dir)/ f"metric_dict.json")
-        common_utils.write_txt(Path(save_dir_)/ ".success", [])
+        io_utils.write_txt(Path(save_dir_)/ ".success", [])
         return
 
 if __name__ == "__main__":

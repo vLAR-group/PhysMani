@@ -2,12 +2,12 @@ import re
 import fire
 from PIL import Image
 from pathlib import Path
-from . import common_utils
 import numpy as np
 from matplotlib import pyplot as plt
-from . import metric_utils
+from physmani_wm import metric_utils
 import torch
 import einops
+from physmani_bench import io_utils
 
 def get_metric_list(metric_dict, num_extrapolate, key_word):
     frame_id_list = [
@@ -92,7 +92,7 @@ class Runner:
         # get gt_obs
         gt_images_list, gt_depths_list = [], []
         for step in step_list:
-            gt_data_dict = common_utils.read_pkl(
+            gt_data_dict = io_utils.read_pkl(
                 str(Path(log_dir) / f"data_dict_cur_t{step:.3f}.pkl")
             )
             gt_images_list.append(gt_data_dict['images'].cpu())
@@ -105,7 +105,7 @@ class Runner:
         # get pred_future
         pred_images_list, pred_depths_list = [], []
         for step in step_list:
-            pred_future_data_dict = common_utils.read_pkl(
+            pred_future_data_dict = io_utils.read_pkl(
                 str(Path(log_dir) / f"eval_dict_cur_t{step:.3f}.pkl")
             )
             pred_future_image_list = pred_future_data_dict['image_list']
@@ -168,7 +168,7 @@ class Runner:
             plt_psnr_list.append(psnr)
             plt_derr_list.append(derr)
             plt_step_list.append(step)
-            common_utils.write_gif(image_list, Path(log_dir) / f"analysis/world_model_update_{step:.3f}.gif")
+            io_utils.write_gif(image_list, Path(log_dir) / f"analysis/world_model_update_{step:.3f}.gif")
         fig, axs = plt.subplots(3, 1, figsize=(20, 20))
 
         # 绘制 PSNR 值
@@ -186,7 +186,7 @@ class Runner:
         axs[1].legend()
         axs[1].grid(True)
 
-        metric_dict = common_utils.read_json(Path(log_dir) / 'metric_dict.json')
+        metric_dict = io_utils.read_json(Path(log_dir) / 'metric_dict.json')
         time_dict = get_time_dict(metric_dict)
         str_list = [f'Comparison of Metrics: \n']
         str_list.append(f'Label: {Path(log_dir).parent.name}')
@@ -210,7 +210,7 @@ class Runner:
         )
         plt.tight_layout()  # 调整布局以防止重叠
         fig.savefig(f"{log_dir}/analysis/world_model_update_{num_future_frames}.png", dpi=100)
-        common_utils.write_pkl(
+        io_utils.write_pkl(
             {
                 "psnr_list": plt_psnr_list,
                 "derr_list": plt_derr_list,
@@ -231,7 +231,7 @@ class Runner:
             --num_extrapolate=10
         '''
         # load metric_json
-        metric_dict = common_utils.read_json(metric_json)
+        metric_dict = io_utils.read_json(metric_json)
         args = metric_dict['args'][0]
         log_dir = args['log_dir']
         # compute psnr and plot
@@ -372,12 +372,12 @@ class Runner:
 
         # 读取每个 metric_json 文件并处理
         for metric_json in metric_jsons:
-            metric_dict = common_utils.read_json(metric_json)
+            metric_dict = io_utils.read_json(metric_json)
             # psnr_list, frame_id_list = get_psnr_list(metric_dict, num_extrapolate)
             # derr_list, frame_id_list = get_derr_list(metric_dict, num_extrapolate)
             time_dict = get_time_dict(metric_dict)
             analysis_pkl_path = Path(metric_json).parent / "analysis" / f"world_model_update_{num_extrapolate}.pkl"
-            pkl_dict = common_utils.read_pkl(str(analysis_pkl_path))
+            pkl_dict = io_utils.read_pkl(str(analysis_pkl_path))
             psnr_list = pkl_dict["psnr_list"]
             derr_list = pkl_dict["derr_list"]
             frame_id_list = pkl_dict["step_list"]

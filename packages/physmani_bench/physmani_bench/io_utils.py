@@ -1,7 +1,7 @@
 import json
 import pickle
 from pathlib import Path
-from typing import TYPE_CHECKING, Dict
+from typing import TYPE_CHECKING, Dict, List
 
 import numpy as np
 from PIL import Image
@@ -73,3 +73,25 @@ def read_image(path: str) -> np.ndarray:
 def write_image(image: np.ndarray, path: Path):
     Image.fromarray(image).save(path)
     return
+
+def write_npz(obj, path: str) -> None:
+    np.savez_compressed(path, **obj)
+    return
+
+def read_npz(path: str) -> dict:
+    return np.load(path)
+
+def write_gif(image_list: List[np.ndarray], path: Path):
+    image_list = [Image.fromarray(image) for image in image_list]
+    image_list[0].save(path, save_all=True, append_images=image_list[1:], duration=100, loop=0)
+    return
+
+def write_txt(path: Path, text: List[str]):
+    with open(path, "w") as fid:
+        for line in text:
+            fid.write(line + "\n")
+    return
+
+def read_txt(path: str) -> str:
+    with open(path, 'r') as f:
+        return f.read()

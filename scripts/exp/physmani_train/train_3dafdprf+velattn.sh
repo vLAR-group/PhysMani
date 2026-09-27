@@ -1,3 +1,15 @@
+#!/usr/bin/env bash
+set -e
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+THIRD_PARTY_DIR="${REPO_ROOT}/third_party"
+PROJECT_ROOT="${THIRD_PARTY_DIR}/updated_3d_diffuser_actor"
+
+export PYTHONPATH="${PROJECT_ROOT}:${THIRD_PARTY_DIR}/RLBench:${THIRD_PARTY_DIR}/PyRep:${PYTHONPATH:-}"
+export PHYSMANI_PROJECT_ROOT="${PROJECT_ROOT}"
+cd "${PROJECT_ROOT}"
+
 main_dir=physmani
 
 dataset=data/rmt/physmani_bench/train_package_compressed/

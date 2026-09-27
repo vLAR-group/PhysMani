@@ -18,7 +18,6 @@ import sys
 import time
 
 
-HEAD = "e8ed2e72cf2b6c54e2aeb2e95a3f3e1681655687"
 EPISODES = 2
 CAMERAS = ("front", "8", "16", "36")
 BASE_TASKS = (
@@ -196,13 +195,25 @@ def child_command(script, lane, task, task_dir, seed):
             "--task-dir", str(task_dir), "--seed", str(seed)]
 
 
-def preflight(root):
+def preflight(root, expected_head, expected_outer_head):
     if sys.version_info[:2] != (3, 8):
         raise RuntimeError("Run in the existing Python 3.8 3d_diffuser_actor environment")
-    if git(root, "rev-parse", "HEAD") != HEAD:
-        raise RuntimeError("Expected frozen HEAD " + HEAD)
-    if git(root, "diff", HEAD, "--", "packages/physmani_bench"):
-        raise RuntimeError("Benchmark package differs from the frozen commit")
+
+    outer_root = root.parents[1]
+    head = git(root, "rev-parse", "HEAD")
+    outer_head = git(outer_root, "rev-parse", "HEAD")
+    if head != expected_head:
+        raise RuntimeError("Expected inner HEAD %s; got %s" % (expected_head, head))
+    if outer_head != expected_outer_head:
+        raise RuntimeError(
+            "Expected outer HEAD %s; got %s" % (expected_outer_head, outer_head)
+        )
+    if git(
+        outer_root, "status", "--porcelain", "--untracked-files=all", "--",
+        "packages/physmani_bench",
+        "scripts/exp/physmani_data/collect_expert_4proc.py",
+    ):
+        raise RuntimeError("Benchmark package or collection script has uncommitted changes")
     for tool in ("taskset", "xvfb-run", "nvidia-smi"):
         if not shutil.which(tool):
             raise RuntimeError("Missing tool: " + tool)
@@ -213,7 +224,7 @@ def preflight(root):
     from physmani_bench import contracts
     if contracts.ACTION_DIM != 8:
         raise RuntimeError("ACTION_DIM must be 8")
-    expected = root / "packages/physmani_bench/physmani_bench/__init__.py"
+    expected = outer_root / "packages/physmani_bench/physmani_bench/__init__.py"
     if Path(physmani_bench.__file__).resolve() != expected.resolve():
         raise RuntimeError("Editable package points to a different checkout")
     blocker = RejectModelImports()
@@ -253,7 +264,10 @@ def preflight(root):
                 raise RuntimeError("CPU NUMA mapping changed")
         print(json.dumps(lane), flush=True)
     print("PASS: four lanes, 16 tasks x 2 episodes; no simulator started", flush=True)
-    return {index: item[0] for index, item in devices.items()}
+    return (
+        {index: item[0] for index, item in devices.items()},
+        {"head": head, "outer_head": outer_head},
+    )
 
 
 class FailureCounter:
@@ -296,9 +310,9 @@ def stop_children(active):
         item["log"].close()
 
 
-def supervise(root, run, devices, seed, task_timeout=1800):
+def supervise(root, run, devices, seed, task_timeout=1800, *, source_heads):
     script = Path(__file__).resolve()
-    manifest = dict(head=HEAD, script_sha256=hashlib.sha256(script.read_bytes()).hexdigest(),
+    manifest = dict(source_heads, script_sha256=hashlib.sha256(script.read_bytes()).hexdigest(),
                     episodes_per_task=EPISODES, target_episodes=16*EPISODES,
                     variation=0, seed=seed, lanes=lanes(), gpu_uuids=devices,
                     cameras=CAMERAS, image_size=[256, 256], max_steps=20,
@@ -387,6 +401,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--start", action="store_true", help="Launch; default is preflight only")
     parser.add_argument("--check", action="store_true", help="Preflight only")
+    parser.add_argument("--expect-head", help="Expected inner repository commit")
+    parser.add_argument("--expect-outer-head", help="Expected outer repository commit")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--task-timeout", type=int, default=1800,
                         help="Watchdog seconds per task, not an expected runtime (default: 1800)")
@@ -394,29 +410,45 @@ def main():
                         help=argparse.SUPPRESS)
     parser.add_argument("--task-dir", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args()
-    root = Path(__file__).resolve().parents[3]
+
+    outer_root = Path(__file__).resolve().parents[3]
+    root = outer_root / "third_party/updated_3d_diffuser_actor"
     configure_source_paths(root)
     os.chdir(root)
+
     if args.worker:
         collect_task(args.worker, args.task_dir, args.seed)
         return 0
+
     if args.check and args.start:
         parser.error("Use either --check or --start")
     if args.task_timeout <= 0:
         parser.error("--task-timeout must be positive")
-    devices = preflight(root)
+    if not args.expect_head or not args.expect_outer_head:
+        parser.error("--expect-head and --expect-outer-head are required")
+
+    devices, source_heads = preflight(
+        root, args.expect_head, args.expect_outer_head
+    )
     if not args.start:
         return 0
+
     output_root = root / "eval_logs"
     output_root.mkdir(exist_ok=True)
     with (output_root / ".physmani_data_4proc.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        run = output_root / ("physmani_data_" + datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
-                             + "_%d" % os.getpid())
+        run = output_root / (
+            "physmani_data_"
+            + datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+            + "_%d" % os.getpid()
+        )
         run.mkdir()
         print("RUN_DIR=" + str(run), flush=True)
         print("To stop: create " + str(run / "STOP"), flush=True)
-        return supervise(root, run, devices, args.seed, args.task_timeout)
+        return supervise(
+            root, run, devices, args.seed, args.task_timeout,
+            source_heads=source_heads,
+        )
 
 
 if __name__ == "__main__":

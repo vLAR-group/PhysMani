@@ -5,8 +5,9 @@ set -e
 
 ENV_NAME="3d_diffuser_actor"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PROJECT_ROOT="$(cd "${SCRIPT_DIR}/../../../" && pwd)"
-THIRD_PARTY_DIR="$(cd "${PROJECT_ROOT}/.." && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+THIRD_PARTY_DIR="${REPO_ROOT}/third_party"
+PROJECT_ROOT="${THIRD_PARTY_DIR}/updated_3d_diffuser_actor"
 echo $PROJECT_ROOT
 # 解析命令行参数
 GPUID="${1:-0}"

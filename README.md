@@ -165,20 +165,14 @@ bash scripts/download_physmani_bench.sh all --extract
 bash scripts/download_physmani_checkpoints.sh --extract
 ```
 
-Checkout to target commit:
-
-```bash
-cd third_party/updated_3d_diffuser_actor
-TRAIN_COMMIT=$(python3 -c 'import json; print(json.load(open("../../reproducibility/versions.json"))["repositories"]["physmani"]["training_commit"])')
-git fetch origin release/physmani_train
-git checkout "${TRAIN_COMMIT}"
-```
+Use the submodule revision pinned by this refactor checkout and install the packages from the outer `packages/` directory.
 
 Inside the container:
 
 ```bash
 # Following commands should be executed in your docker container
 conda activate 3d_diffuser_actor
+cd /usr/app/Code/PhysMani
 # pretrain 100k steps 3drf
 bash scripts/exp/physmani_train/train_3darf.sh
 # continue train 100k steps physmani
@@ -221,20 +215,14 @@ third_party/updated_3d_diffuser_actor/train_logs/
         └── epoch_99999.pth
 ```
 
-Before launching the evaluation terminals, switch the 3DDA submodule to the PhysMani evaluation commit recorded in `reproducibility/versions.json`:
+Keep the submodule revision pinned by this refactor checkout. The launchers below use the packages installed from the outer repository.
 
-```bash
-cd third_party/updated_3d_diffuser_actor
-EVAL_COMMIT=$(python3 -c 'import json; print(json.load(open("../../reproducibility/versions.json"))["repositories"]["physmani"]["evaluation_commit"])')
-git fetch origin release/physmani_eval
-git checkout "${EVAL_COMMIT}"
-```
-Inside the container, run the full PhysMani evaluation from a third terminal:
+Inside the container, run the configured PhysMani task selection from a third terminal:
 
 ```bash
 # Following commands should be executed in your docker container
 conda activate 3d_diffuser_actor
-cd /usr/app/Code/PhysMani/third_party/updated_3d_diffuser_actor
+cd /usr/app/Code/PhysMani
 bash scripts/exp/physmani_eval/gpu0.sh
 ```
 
@@ -242,7 +230,7 @@ Inside the container, start the policy server in one terminal:
 
 ```bash
 # Following commands should be executed in your docker container
-cd /usr/app/Code/PhysMani/third_party/updated_3d_diffuser_actor
+cd /usr/app/Code/PhysMani
 bash scripts/exp/physmani_eval/eval_sim_3dafdprf_policy_server.sh 0 0.0.0.0 8765
 ```
 
@@ -250,11 +238,11 @@ Inside the container, start the world-model server in another terminal:
 
 ```bash
 # Following commands should be executed in your docker container
-cd /usr/app/Code/PhysMani/third_party/updated_3d_diffuser_actor
+cd /usr/app/Code/PhysMani
 bash scripts/exp/physmani_eval/eval_sim_3dafdprf_world_server.sh 0 0.0.0.0 8866
 ```
 
-The full script evaluates 5 checkpoints, 16 tasks, and 100 episodes per task.
+`gpu0.sh` currently selects checkpoint 99999 and `beat_the_rotating_buzz`. For the complete 16-task, 640-episode evaluation, use the outer `scripts/exp/physmani_eval/start_eval_8gpu.py` launcher with explicit inner and outer commit SHAs; run `--check` before starting.
 
 Evaluation logs are written under:
 

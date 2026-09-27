@@ -5,8 +5,8 @@ import numpy as np
 from typing import List, Dict, Tuple
 from pathlib import Path
 import inspect
-from ngv_utils import common_utils, gs_utils, metric_utils, data_utils, network_utils
-from network.freegave import FreeGave
+from . import common_utils, gs_utils, metric_utils, data_utils
+from .freegave import FreeGave
 from tqdm import tqdm
 import re
 import einops

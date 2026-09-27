@@ -35,7 +35,7 @@ if __name__ == "__main__":
         for episode_id in episode_id_list:
             episode_dir=f"{data_dir}/{split}/{task}/all_variations/episodes/episode{episode_id}"
             exp=f"gen_{Path(data_dir).parent.name}_{split}_{task}_ep{episode_id}"
-            cmd = f"CUDA_VISIBLE_DEVICES={gpu_map_dict[gpu_id]} python3 tools/run.py \
+            cmd = f"CUDA_VISIBLE_DEVICES={gpu_map_dict[gpu_id]} python3 -m physmani_wm.offline.run \
                 track_gaussian_representation \
                 --episode_dir={episode_dir} \
                 --save_dir={wm_pred_save_dir} \

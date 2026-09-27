@@ -5,7 +5,8 @@ import numpy as np
 from typing import List, Dict, Tuple
 from pathlib import Path
 import inspect
-from . import common_utils, gs_utils, metric_utils, data_utils
+from . import common_utils, metric_utils, data_utils
+from physmani_wm import gs_utils
 from .freegave import FreeGave
 from tqdm import tqdm
 import re
@@ -149,7 +150,6 @@ class Runner:
             lambda_rigid=0.0,
             rigid_k=0,
         )
-        # gaussians.select_primitives()
         # setup model
         cur_t = data_dict_cano["frame_ids"][0]
         model = FreeGave(

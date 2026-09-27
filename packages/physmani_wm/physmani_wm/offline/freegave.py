@@ -5,7 +5,8 @@ from pathlib import Path
 import random
 from torch.func import jacrev
 from torch import vmap
-from . import gs_utils, metric_utils, common_utils, data_utils
+from . import metric_utils, common_utils, data_utils
+from physmani_wm import gs_utils
 import einops
 import torch.nn.functional as F
 import pytorch3d.ops
@@ -181,7 +182,6 @@ class FreeGave(nn.Module):
             opacity_lr=opacity_lr,
             scaling_lr=scaling_lr,
             rotation_lr=rotation_lr,
-            device=device,
         )
         self._optim_gaussian = self._cano_gaussians.optimizer
         # don't change scaling parameter

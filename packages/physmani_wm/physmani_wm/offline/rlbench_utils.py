@@ -6,7 +6,8 @@ from pyrep.objects import VisionSensor
 from rlbench.backend.utils import image_to_float_array
 from rlbench.backend.const import DEPTH_SCALE
 from scipy.spatial.transform import Rotation
-from . import common_utils, gs_utils
+from . import common_utils
+from physmani_wm import gs_utils
 from physmani_bench.io_utils import read_pkl
 
 def get_eepose_openness_and_joints(

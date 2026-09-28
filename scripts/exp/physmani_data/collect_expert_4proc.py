@@ -433,7 +433,7 @@ def main():
     if not args.start:
         return 0
 
-    output_root = root / "eval_logs"
+    output_root = outer_root / "eval_logs"
     output_root.mkdir(exist_ok=True)
     with (output_root / ".physmani_data_4proc.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)

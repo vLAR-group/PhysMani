@@ -185,8 +185,8 @@ def main():
         print("CHECK PASSED: no jobs launched; no files created.")
         return
 
-    run_dir = Path("logs/wm_generation") / datetime.now().strftime("%Y%m%d_%H%M%S_%f")
-    run_dir = run_dir.absolute()
+    repo_root = Path(__file__).resolve().parents[3]
+    run_dir = repo_root / "eval_logs" / "wm_generation" / datetime.now().strftime("%Y%m%d_%H%M%S_%f")
     run_dir.mkdir(parents=True)
     (run_dir / "run.json").write_text(json.dumps({
         "data_dir": str(data_dir), "visualize": args.visualize,

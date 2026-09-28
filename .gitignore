@@ -14,3 +14,6 @@ __pycache__/
 
 data/
 logs/
+/train_logs/
+/eval_logs/
+/instructions/

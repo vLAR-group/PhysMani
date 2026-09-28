@@ -22,7 +22,7 @@ tasks=(
 round=$8
 data_dir=./data/rmt/physmani_bench/${split}
 exp=${exp}_${split}_ckpt${ckpt_num}_time${time}_camready_round${round}
-vis_save_dir=eval_logs/${exp}/diffusion_multitask-C120-B18-lr1e-4-2-H3-DT100/vis_evaluation
+vis_save_dir="${REPO_ROOT}/eval_logs/${exp}/diffusion_multitask-C120-B18-lr1e-4-2-H3-DT100/vis_evaluation"
 
 gripper_loc_bounds_file=tasks/18_peract_tasks_location_bounds.json
 use_instruction=1
@@ -64,7 +64,7 @@ for ((i=0; i<$num_ckpts; i++)); do
     --single_task_gripper_loc_bounds $single_task_gripper_loc_bounds \
     --data_dir $data_dir \
     --num_episodes $num_episodes \
-    --output_file eval_logs/$exp/seed$seed/${tasks[$i]}.json  \
+    --output_file "${REPO_ROOT}/eval_logs/$exp/seed$seed/${tasks[$i]}.json"  \
     --use_instruction $use_instruction \
     --instructions instructions/rmt/rmt_instructions_v5_rldyna19task_genvel_withstr.pkl \
     --variations {0..60} \
@@ -76,7 +76,7 @@ for ((i=0; i<$num_ckpts; i++)); do
     --quaternion_format $quaternion_format \
     --interpolation_length $interpolation_length \
     --dense_interpolation 1 \
-    --vis_save_dir=$vis_save_dir \
+    --vis_save_dir="$vis_save_dir" \
     --bool_future_info 1 \
     --bool_use_ground_truth_action 0 \
     --bool_expert_actioner 0 \

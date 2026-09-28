@@ -19,7 +19,7 @@ import uuid
 SCRIPT = Path(__file__).resolve()
 OUTER_ROOT = SCRIPT.parents[3]
 ROOT = OUTER_ROOT / 'third_party' / 'updated_3d_diffuser_actor'
-RUNS = ROOT / 'eval_logs' / '_8gpu_runs'
+RUNS = OUTER_ROOT / 'eval_logs' / '_8gpu_runs'
 MODEL = 'diffusion_multitask-C120-B18-lr1e-4-2-H3-DT100'
 BASE_TASKS = [
     'beat_the_rotating_buzz', 'insert_onto_rotating_peg',
@@ -376,7 +376,7 @@ def main():
         run = RUNS / run_id
         run.mkdir()
         round_id = '8gpu_' + run_id
-        output = ROOT / 'eval_logs' / ('physmani_test_ckpt99999_time5_camready_round' + round_id)
+        output = OUTER_ROOT / 'eval_logs' / ('physmani_test_ckpt99999_time5_camready_round' + round_id)
         output.mkdir()  # refuse reuse of any existing output directory
         config = {'run_id': run_id, 'round': round_id, 'created': time.time(), 'checkpoint': 99999,
                   'seed': 0, 'target': 640, 'output': str(output), 'root': str(ROOT), 'head': heads['head'],

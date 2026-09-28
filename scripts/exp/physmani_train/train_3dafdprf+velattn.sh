@@ -30,7 +30,8 @@ quaternion_format=xyzw
 
 # CUDA_LAUNCH_BLOCKING=1 python -m torch.distributed.launch --nproc_per_node $ngpus --master_port $RANDOM \
 torchrun --nproc_per_node $ngpus --master_port $RANDOM \
-    main_trajectory.py \
+    --module physmani_policy.training.main_trajectory \
+    --base_log_dir "${PROJECT_ROOT}/train_logs" \
     --trainer TrainTesterRMT \
     --model_name foresight_diffuser_actor_v6 \
     --tasks pick_moving_target_on_the_table place_cups_on_rotating_frame remove_cups_from_rotating_frame put_rubbish_in_moving_bin push_moving_button moving_basketball_in_hoop moving_basketball_in_hoop_high_speed insert_onto_rotating_peg beat_the_rotating_buzz pick_moving_target_on_the_table_high_speed place_cups_on_rotating_frame_high_speed remove_cups_from_rotating_frame_high_speed beat_the_rotating_buzz_high_speed insert_onto_rotating_peg_high_speed push_moving_button_high_speed put_rubbish_in_moving_bin_high_speed \

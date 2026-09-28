@@ -11,3 +11,6 @@ third_party/worktrees/
 __pycache__/
 *.py[cod]
 *.egg-info/
+
+data/
+logs/

@@ -15,7 +15,10 @@ import torch.distributed as dist
 import torch.optim as optim
 from torch.nn import functional as F
 
-from datasets_module.dataset_engine import RLBenchDataset, RLBenchReachMovingTargetDataset
+from physmani_policy.datasets.dataset_engine import (
+    RLBenchDataset,
+    RLBenchReachMovingTargetDataset,
+)
 from physmani_policy.training.engine import BaseTrainTester
 from physmani_policy.models.diffuser_actor import DiffuserActor
 from physmani_policy.models.act3d import Act3D

@@ -9,7 +9,7 @@ import torch
 import torchvision.transforms as transforms
 import torchvision.transforms.functional as transforms_f
 
-from diffuser_actor.utils.utils import normalise_quat
+from physmani_policy.models.utils.utils import normalise_quat
 
 
 def loader(file):

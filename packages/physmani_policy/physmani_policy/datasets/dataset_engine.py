@@ -12,7 +12,7 @@ import einops
 import numpy as np
 from torch.utils.data import Dataset
 from tqdm import tqdm
-from datasets_module.utils import loader, Resize, TrajectoryInterpolator
+from physmani_policy.datasets.utils import loader, Resize, TrajectoryInterpolator
 from utils import common_utils
 import re
 from rlbench.backend.utils import DEFAULT_RGB_SCALE_FACTOR, DEFAULT_GRAY_SCALE_FACTOR

@@ -12,9 +12,9 @@ PHYS_MANI_MAX_JOBS="${PHYS_MANI_MAX_JOBS:-10}"
 PHYS_MANI_WARMUP_GSPLAT="${PHYS_MANI_WARMUP_GSPLAT:-1}"
 PHYS_MANI_REPO_ROOT="${PHYS_MANI_REPO_ROOT:-/workspace}"
 
-if [ ! -d "${PHYS_MANI_REPO_ROOT}/third_party/updated_3d_diffuser_actor" ]; then
+if [ ! -f "${PHYS_MANI_REPO_ROOT}/packages/physmani_policy/third_party/fps/setup.py" ]; then
   echo "Invalid PHYS_MANI_REPO_ROOT=${PHYS_MANI_REPO_ROOT}" >&2
-  echo "Expected: \${PHYS_MANI_REPO_ROOT}/third_party/updated_3d_diffuser_actor" >&2
+  echo "Expected: \${PHYS_MANI_REPO_ROOT}/packages/physmani_policy/third_party/fps/setup.py" >&2
   echo "For mounted code, pass e.g. -e PHYS_MANI_REPO_ROOT=/usr/app/Code/PhysMani" >&2
   exit 1
 fi
@@ -28,7 +28,7 @@ echo "Using PHYS_MANI_REPO_ROOT=${PHYS_MANI_REPO_ROOT}"
 
 export MAX_JOBS="${PHYS_MANI_MAX_JOBS}"
 export PHYS_MANI_REPO_ROOT
-export PYTHONPATH="${THIRD_PARTY_DIR}/updated_3d_diffuser_actor:${THIRD_PARTY_DIR}/RLBench:${THIRD_PARTY_DIR}/PyRep:${PYTHONPATH:-}"
+unset PYTHONPATH
 
 ensure_cuda_runtime_paths() {
   local cuda_runtime_include
@@ -100,14 +100,15 @@ install_runtime_rlbench_pyrep() {
   clear_editable_package_state "rlbench" "rlbench"
 
   python -m pip install -r "${THIRD_PARTY_DIR}/PyRep/requirements.txt"
-  python -m pip install -e "${THIRD_PARTY_DIR}/PyRep" --no-build-isolation
+  rm -f "${THIRD_PARTY_DIR}/PyRep/pyrep/backend/"_sim_cffi*.so
+  python -m pip install --no-deps --no-build-isolation -e "${THIRD_PARTY_DIR}/PyRep"
   (
     cd "${THIRD_PARTY_DIR}/PyRep"
-    python setup.py build_ext --inplace
+    python setup.py build_ext --inplace --force
   )
 
   python -m pip install -r "${THIRD_PARTY_DIR}/RLBench/requirements.txt"
-  python -m pip install -e "${THIRD_PARTY_DIR}/RLBench" --no-build-isolation
+  python -m pip install --no-deps --no-build-isolation -e "${THIRD_PARTY_DIR}/RLBench"
   python -c "import rlbench, pyrep; print('rlbench=', rlbench.__file__); print('pyrep=', pyrep.__file__)"
 }
 
@@ -144,6 +145,55 @@ print("pyrep=", pyrep.__file__)
 print("diffusers=", diffusers.__version__)
 PY
 }
+
+verify_simulator_runtime() (
+  unset PYTHONPATH
+  export PYTHONNOUSERSITE=1
+  export TMPDIR="${PHYS_MANI_REPO_ROOT}/eval_logs/_runtime_checks"
+  mkdir -p "${TMPDIR}"
+  cd "${PHYS_MANI_REPO_ROOT}"
+
+  echo "Checking simulator runtime: ${CONDA_PREFIX}"
+  python -m pip show PyRep
+  python -m pip show RLBench
+
+  timeout --kill-after=5s 60s xvfb-run -a python -u - <<'PY'
+import os
+from pathlib import Path
+
+import pyrep
+import rlbench
+from pyrep import PyRep
+
+repo_root = Path(os.environ["PHYS_MANI_REPO_ROOT"]).resolve()
+
+expected_paths = [
+    (pyrep, repo_root / "third_party/PyRep/pyrep/__init__.py"),
+    (rlbench, repo_root / "third_party/RLBench/rlbench/__init__.py"),
+]
+
+for module, expected_path in expected_paths:
+    actual_path = Path(module.__file__).resolve()
+    print(f"{module.__name__}: {actual_path}", flush=True)
+    if actual_path != expected_path.resolve():
+        raise RuntimeError(
+            f"Unexpected {module.__name__} import path: {actual_path}"
+        )
+
+scene_path = repo_root / "third_party/RLBench/rlbench/task_design.ttt"
+if not scene_path.is_file():
+    raise FileNotFoundError(scene_path)
+
+simulator = PyRep()
+simulator.launch(str(scene_path), headless=False)
+try:
+    simulator.step()
+finally:
+    simulator.shutdown()
+
+print("Simulator launch/shutdown: PASS", flush=True)
+PY
+)
 
 warmup_gsplat() {
   if [ "${PHYS_MANI_WARMUP_GSPLAT}" != "1" ]; then
@@ -200,28 +250,33 @@ PY
 conda activate 3d_diffuser_actor
 export TORCH_CUDA_ARCH_LIST="${PHYS_MANI_3DDA_CUDA_ARCH_LIST}"
 ensure_cuda_runtime_paths
-install_runtime_rlbench_pyrep
 python -m pip install diffusers==0.34.0 h5py msgpack websockets
 python -m pip install flash-attn==2.5.9.post1 --no-build-isolation
-cd "${THIRD_PARTY_DIR}/updated_3d_diffuser_actor"
-python -m pip install submodules/fps --no-build-isolation
+python -m pip install "${PHYS_MANI_REPO_ROOT}/packages/physmani_policy/third_party/fps" --no-build-isolation
 cd "${THIRD_PARTY_DIR}"
 install_gaussian_stack
 rm -rf pytorch3d/build
 python -m pip install -e pytorch3d --no-build-isolation
+install_runtime_rlbench_pyrep
 verify_3dda_runtime_imports
 
 conda activate lerobot
 python -m pip install --no-deps h5py==3.16.0
 export TORCH_CUDA_ARCH_LIST="${PHYS_MANI_LEROBOT_CUDA_ARCH_LIST}"
 ensure_cuda_runtime_paths
-install_runtime_rlbench_pyrep
 cd "${THIRD_PARTY_DIR}"
 
 install_gaussian_stack
 python -m pip install -e pytorch3d --no-build-isolation
-python -m pip install updated_3d_diffuser_actor/submodules/fps --no-build-isolation
+python -m pip install "${PHYS_MANI_REPO_ROOT}/packages/physmani_policy/third_party/fps" --no-build-isolation
+install_runtime_rlbench_pyrep
 verify_lerobot_runtime_imports
 warmup_gsplat
+
+conda activate 3d_diffuser_actor
+verify_simulator_runtime
+
+conda activate lerobot
+verify_simulator_runtime
 
 conda clean -afy

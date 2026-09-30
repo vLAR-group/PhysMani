@@ -13,10 +13,20 @@ import numpy as np
 from torch.utils.data import Dataset
 from tqdm import tqdm
 from physmani_policy.datasets.utils import loader, Resize, TrajectoryInterpolator
-from utils import common_utils
 import re
 from rlbench.backend.utils import DEFAULT_RGB_SCALE_FACTOR, DEFAULT_GRAY_SCALE_FACTOR
 from rlbench.backend.const import DEPTH_SCALE
+
+from physmani_bench.io_utils import (
+    read_image,
+    read_npz_dict,
+    read_pkl,
+    write_pkl,
+)
+from physmani_policy.datasets.io_utils import (
+    decode_depth_from_uin8_to_float,
+    encode_image_from_float_to_uint8,
+)
 
 from physmani_bench.env import (
     _UV_CACHE,
@@ -395,11 +405,11 @@ class RLBenchReachMovingTargetDataset(RLBenchDataset):
         for episode_dir in sorted(episode_dirs):
             task = episode_dir.parents[2].name
             if (episode_dir / f"meta_info.pkl").exists():
-                pkl_data = common_utils.read_pkl(episode_dir / f"meta_info.pkl")
+                pkl_data = read_pkl(episode_dir / f"meta_info.pkl")
                 variation = pkl_data['variation']
                 all_frame_ids = pkl_data['frame_ids']
             else:
-                variation = common_utils.read_pkl(episode_dir / f"variation_number.pkl")
+                variation = read_pkl(episode_dir / f"variation_number.pkl")
                 all_frame_ids = [int(itm.stem) for itm in episode_dir.glob("front_rgb/*.png")]
             if task not in task2var:
                 continue
@@ -556,7 +566,7 @@ class RLBenchReachMovingTargetDataset(RLBenchDataset):
                 key=lambda x: int(re.search(r'tar_step(\d+)', x.stem).group(1)),
             )
             next_data = [
-                common_utils.read_npz(next_data_path)
+                read_npz_dict(next_data_path)
                 for next_data_path in next_data_paths[:num_future_frames_obs]
             ]
         err_msg = f"Error: {cam_name} has less than {num_future_frames_obs} future frames"
@@ -586,7 +596,7 @@ class RLBenchReachMovingTargetDataset(RLBenchDataset):
                 key=lambda x: int(re.search(r'tar_step(\d+)', x.stem).group(1)),
             )
             next_data = [
-                common_utils.read_npz(next_data_path)
+                read_npz_dict(next_data_path)
                 for next_data_path in next_data_paths[:num_future_frames_obs]
             ]
         err_msg = f"Error: {cam_name} has less than {num_future_frames_obs} future frames"
@@ -597,7 +607,7 @@ class RLBenchReachMovingTargetDataset(RLBenchDataset):
             idx = cam_name_list.index(cam_name)
             depth_rgb = next_data_['depth'][idx,0] # (3, h, w) [0-255]
             depth_rgb = einops.rearrange(depth_rgb, 'c h w -> h w c')
-            depth_m = common_utils.decode_depth_from_uin8_to_float(
+            depth_m = decode_depth_from_uin8_to_float(
                 depth_rgb,
                 bool_metric=True,
                 near=hf['cam_params'][cam_name]['near'][...],
@@ -687,7 +697,7 @@ class RLBenchReachMovingTargetDataset(RLBenchDataset):
             key=lambda x: int(re.search(r'tar_step(\d+)', x.stem).group(1)),
         )
         next_data = [
-            common_utils.read_npz(next_data_path)
+            read_npz_dict(next_data_path)
             for next_data_path in next_data_paths
         ]
         err_msg = f"Error: find more than one velmappc file"
@@ -732,7 +742,7 @@ class RLBenchReachMovingTargetDataset(RLBenchDataset):
                 key=lambda x: int(re.search(r'tar_step(\d+)', x.stem).group(1)),
             )
             next_data = [
-                common_utils.read_npz(next_data_path)
+                read_npz_dict(next_data_path)
                 for next_data_path in next_data_paths[:num_future_frames_obs]
             ]
         err_msg = f"Error: {cam_name} has less than {num_future_frames_obs} future frames"
@@ -753,7 +763,7 @@ class RLBenchReachMovingTargetDataset(RLBenchDataset):
     ) -> Dict:
         '''
         '''
-        expert_info = common_utils.read_pkl(Path(episode_dir) / f'expert_info/{frame_id}.pkl')
+        expert_info = read_pkl(Path(episode_dir) / f'expert_info/{frame_id}.pkl')
         return expert_info
 
     def get_eepose_from_hdf5(self, hf_file, frame_ids):
@@ -994,8 +1004,8 @@ class RLBenchReachMovingTargetDataset(RLBenchDataset):
         episode_dirs = sorted(list(Path(root).glob("*/all_variations/episodes/episode*")))
         for episode_dir in tqdm(episode_dirs, desc="Packaging dataset", total=len(episode_dirs)):
             task = episode_dir.parents[2].name
-            variation = common_utils.read_pkl(episode_dir / f"variation_number.pkl")
-            low_dim_obs = common_utils.read_pkl(episode_dir / f"low_dim_obs.pkl")
+            variation = read_pkl(episode_dir / f"variation_number.pkl")
+            low_dim_obs = read_pkl(episode_dir / f"low_dim_obs.pkl")
             episode_id = episode_dir.name[7:]
             all_frame_ids = [int(itm.stem) for itm in episode_dir.glob("front_rgb/*.png")]
             all_frame_ids = sorted(all_frame_ids)
@@ -1012,7 +1022,7 @@ class RLBenchReachMovingTargetDataset(RLBenchDataset):
             save_dir_ = Path(save_dir) / f'{task}/all_variations/episodes/episode{episode_id}'
             save_dir_.mkdir(parents=True, exist_ok=True)
             # (save_dir_/"frames").mkdir(parents=True, exist_ok=True)
-            common_utils.write_pkl(meta_info, Path(save_dir_)/"meta_info.pkl")
+            write_pkl(meta_info, Path(save_dir_)/"meta_info.pkl")
             hdf5_file_path = Path(save_dir_)/"data.h5"
             with h5py.File(hdf5_file_path, 'a') as hf:
                 # 存储元数据
@@ -1039,7 +1049,7 @@ class RLBenchReachMovingTargetDataset(RLBenchDataset):
                 # 从front_rgb获取图像尺寸，如果没有则使用默认值256
                 front_rgb_path = Path(episode_dir) / "front_rgb" / "0.png"
                 if front_rgb_path.exists():
-                    front_rgb = common_utils.read_image(front_rgb_path)
+                    front_rgb = read_image(front_rgb_path)
                     image_h, image_w = front_rgb.shape[:2]
                 else:
                     image_h, image_w = 256, 256
@@ -1169,7 +1179,7 @@ class RLBenchReachMovingTargetDataset(RLBenchDataset):
                             key=lambda x: int(re.search(r'tar_step(\d+)', x.stem).group(1)),
                         )
                         next_data = [
-                            common_utils.read_npz(next_data_path)
+                            read_npz_dict(next_data_path)
                             for next_data_path in next_data_paths[:num_future_frames_obs]
                         ]
                         assert len(next_data) == num_future_frames_obs
@@ -1213,13 +1223,13 @@ class RLBenchReachMovingTargetDataset(RLBenchDataset):
                     # 3. 将数据写入 HDF5 文件
                     for cam_name in camera_names:
                         # range [0-255] uint8
-                        hf['observations'][cam_name]['rgb'][frame_id] = common_utils.encode_image_from_float_to_uint8(
+                        hf['observations'][cam_name]['rgb'][frame_id] = encode_image_from_float_to_uint8(
                             observations[cam_name]['rgb'].numpy()/2.0+0.5
                         )
                         # range [0-255] uint8
                         hf['observations'][cam_name]['depth'][frame_id] = observations[cam_name]['depth'].numpy()
                         if bool_use_wm_predictions:
-                            hf['wm_predictions'][cam_name]['rgb'][frame_id] = common_utils.encode_image_from_float_to_uint8(
+                            hf['wm_predictions'][cam_name]['rgb'][frame_id] = encode_image_from_float_to_uint8(
                                 wm_predictions[cam_name]['rgb'].numpy()/2.0+0.5
                             )
                             hf['wm_predictions'][cam_name]['depth'][frame_id] = wm_predictions[cam_name]['depth'].numpy()

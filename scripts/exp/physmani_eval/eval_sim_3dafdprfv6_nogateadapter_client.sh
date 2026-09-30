@@ -4,12 +4,13 @@ policy_port=$3
 world_port=$4
 gpu_id=$5
 num_episodes=$6
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
 THIRD_PARTY_DIR="${REPO_ROOT}/third_party"
-PROJECT_ROOT="${THIRD_PARTY_DIR}/updated_3d_diffuser_actor"
+PROJECT_ROOT="${REPO_ROOT}"
 
-export PYTHONPATH="${PROJECT_ROOT}:${THIRD_PARTY_DIR}/RLBench:${THIRD_PARTY_DIR}/PyRep:${PYTHONPATH:-}"
+export PYTHONPATH="${REPO_ROOT}:${THIRD_PARTY_DIR}/RLBench:${THIRD_PARTY_DIR}/PyRep"
 export PHYSMANI_PROJECT_ROOT="${PROJECT_ROOT}"
 cd "${PROJECT_ROOT}" || exit 1
 
@@ -44,7 +45,7 @@ quaternion_format=xyzw  # IMPORTANT: change this to be the same as the training 
 export CUDA_VISIBLE_DEVICES=$gpu_id
 num_ckpts=${#tasks[@]}
 for ((i=0; i<$num_ckpts; i++)); do
-    CUDA_LAUNCH_BLOCKING=1 xvfb-run -a python online_evaluation_rlbench/evaluate_policy.py \
+    CUDA_LAUNCH_BLOCKING=1 xvfb-run -a python -m physmani_policy.evaluate \
     --tasks ${tasks[$i]} \
     --checkpoint $checkpoint \
     --diffusion_timesteps 100 \

@@ -4,16 +4,15 @@ set -e
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
 THIRD_PARTY_DIR="${REPO_ROOT}/third_party"
-PROJECT_ROOT="${THIRD_PARTY_DIR}/updated_3d_diffuser_actor"
 
-export PYTHONPATH="${PROJECT_ROOT}:${THIRD_PARTY_DIR}/RLBench:${THIRD_PARTY_DIR}/PyRep:${PYTHONPATH:-}"
-export PHYSMANI_PROJECT_ROOT="${PROJECT_ROOT}"
+export PYTHONPATH="${REPO_ROOT}:${THIRD_PARTY_DIR}/RLBench:${THIRD_PARTY_DIR}/PyRep"
+export PHYSMANI_PROJECT_ROOT="${REPO_ROOT}"
 cd "${REPO_ROOT}"
 
 main_dir=physmani
 
-dataset="${PROJECT_ROOT}/data/rmt/physmani_bench/train_package_compressed"
-valset="${PROJECT_ROOT}/data/rmt/physmani_bench/val_package_compressed"
+dataset="${REPO_ROOT}/data/rmt/physmani_bench/train_package_compressed"
+valset="${REPO_ROOT}/data/rmt/physmani_bench/val_package_compressed"
 
 lr=1e-4
 interpolation_length=2

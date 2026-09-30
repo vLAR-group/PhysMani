@@ -228,3 +228,16 @@ class PolicyServer(BasePolicy):
         print(f"[SERVER] infer: {(time.time() - t0)*1000:.2f}ms")
         print("Inference done ... ")
         return result
+
+if __name__ == "__main__":
+    import argparse
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--host", type=str, default="0.0.0.0", help="服务器地址")
+    parser.add_argument("--port", type=int, default=8765, help="服务器端口")
+    args = parser.parse_args()
+
+    policy = PolicyServer()
+    server = WebsocketPolicyServer(policy, host=args.host, port=args.port)
+    print("🚀 策略服务器运行中...")
+    server.serve_forever()

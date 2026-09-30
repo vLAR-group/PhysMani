@@ -18,7 +18,7 @@ import uuid
 
 SCRIPT = Path(__file__).resolve()
 OUTER_ROOT = SCRIPT.parents[3]
-ROOT = OUTER_ROOT / 'third_party' / 'updated_3d_diffuser_actor'
+ROOT = OUTER_ROOT
 RUNS = OUTER_ROOT / 'eval_logs' / '_8gpu_runs'
 MODEL = 'diffusion_multitask-C120-B18-lr1e-4-2-H3-DT100'
 BASE_TASKS = [
@@ -151,27 +151,37 @@ def metrics(config, task):
     return found, invalid
 
 
-def check_source_heads(expect_head, expect_outer_head):
-    heads = {}
-    for name, root, expected in (
-        ('head', ROOT, expect_head),
-        ('outer_head', OUTER_ROOT, expect_outer_head),
-    ):
-        actual = subprocess.check_output(
-            ['git', 'rev-parse', 'HEAD'], cwd=root, text=True).strip()
-        if actual != expected:
-            raise RuntimeError('Expected %s %s, got %s' % (name, expected, actual))
-        heads[name] = actual
-    return heads
+def check_source_heads(expect_outer_head):
+    actual = subprocess.check_output(
+        ['git', 'rev-parse', 'HEAD'],
+        cwd=OUTER_ROOT,
+        text=True,
+    ).strip()
+    if actual != expect_outer_head:
+        raise RuntimeError(
+            'Expected outer_head %s, got %s'
+            % (expect_outer_head, actual)
+        )
+    return {'outer_head': actual}
 
 
-def preflight(expect_head, expect_outer_head):
-    heads = check_source_heads(expect_head, expect_outer_head)
+def preflight(expect_outer_head):
+    heads = check_source_heads(expect_outer_head)
     for tool in ('bash', 'taskset', 'conda', 'nvidia-smi', 'xvfb-run'):
         if not shutil.which(tool):
             raise RuntimeError('Required tool missing: ' + tool)
     if sys.version_info < (3, 8):
         raise RuntimeError('Python >=3.8 required')
+    instructions = (
+        ROOT
+        / 'instructions/rmt/rmt_instructions_v5_rldyna19task_genvel_withstr.pkl'
+    )
+    if not instructions.is_file():
+        raise RuntimeError('Instructions file missing: %s' % instructions)
+    if instructions.stat().st_size == 0:
+        raise RuntimeError('Instructions file is empty: %s' % instructions)
+    with instructions.open('rb') as stream:
+        stream.read(1)
     weight = ROOT / 'train_logs/physmani' / MODEL / 'epoch_99999.pth'
     if not weight.is_file() or weight.stat().st_size != 198812275:
         raise RuntimeError('Checkpoint missing or unexpected size: %s' % weight)
@@ -356,13 +366,13 @@ def main():
         return
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--check', action='store_true', help='Preflight only; do not launch')
-    parser.add_argument('--expect-head', required=True,
-                        help='Expected inner updated_3d_diffuser_actor commit SHA')
     parser.add_argument('--expect-outer-head', required=True,
                         help='Expected outer PhysMani commit SHA')
     args = parser.parse_args()
     os.chdir(ROOT)
-    episode_ids, gpu_rows, heads, health_python = preflight(args.expect_head, args.expect_outer_head)
+    episode_ids, gpu_rows, heads, health_python = preflight(
+        args.expect_outer_head
+    )
     if args.check:
         return
     RUNS.mkdir(parents=True, exist_ok=True)
@@ -379,7 +389,7 @@ def main():
         output = OUTER_ROOT / 'eval_logs' / ('physmani_test_ckpt99999_time5_camready_round' + round_id)
         output.mkdir()  # refuse reuse of any existing output directory
         config = {'run_id': run_id, 'round': round_id, 'created': time.time(), 'checkpoint': 99999,
-                  'seed': 0, 'target': 640, 'output': str(output), 'root': str(ROOT), 'head': heads['head'],
+                  'seed': 0, 'target': 640, 'output': str(output), 'root': str(ROOT),
                   'outer_root': str(OUTER_ROOT), 'outer_head': heads['outer_head'],
                   'boot_id': Path('/proc/sys/kernel/random/boot_id').read_text().strip(),
                   'pid_namespace': os.readlink('/proc/self/ns/pid'), 'lanes': lanes_config(),

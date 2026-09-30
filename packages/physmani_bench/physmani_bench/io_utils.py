@@ -1,4 +1,5 @@
 import json
+import os
 import pickle
 from pathlib import Path
 from typing import TYPE_CHECKING, Dict, List
@@ -95,3 +96,15 @@ def write_txt(path: Path, text: List[str]):
 def read_txt(path: str) -> str:
     with open(path, 'r') as f:
         return f.read()
+
+def read_npz_dict(path: str) -> dict:
+    # Load all arrays into memory and close the archive.
+    with np.load(path) as f:
+        rtn = {key: f[key] for key in f.files}
+
+    # Release the file's cached pages after reading.
+    fd = os.open(path, os.O_RDONLY)
+    os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
+    os.close(fd)
+
+    return rtn

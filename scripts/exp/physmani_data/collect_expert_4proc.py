@@ -55,12 +55,15 @@ def git(root, *args):
 
 
 def configure_source_paths(root):
-    # Use the same project forks as the verified expert smoke launcher.
-    sources = [root, root.parent / "RLBench", root.parent / "PyRep"]
+    # Use the project root and its simulator forks.
+    sources = [
+        root,
+        root / "third_party" / "RLBench",
+        root / "third_party" / "PyRep",
+    ]
     for path in reversed(sources):
         sys.path.insert(0, str(path))
-    os.environ["PYTHONPATH"] = os.pathsep.join(
-        [str(path) for path in sources] + [os.environ.get("PYTHONPATH", "")])
+    os.environ["PYTHONPATH"] = os.pathsep.join(str(path) for path in sources)
 
 
 def rollout_kwargs(task, task_dir):
@@ -195,15 +198,12 @@ def child_command(script, lane, task, task_dir, seed):
             "--task-dir", str(task_dir), "--seed", str(seed)]
 
 
-def preflight(root, expected_head, expected_outer_head):
+def preflight(root, expected_outer_head):
     if sys.version_info[:2] != (3, 8):
         raise RuntimeError("Run in the existing Python 3.8 3d_diffuser_actor environment")
 
-    outer_root = root.parents[1]
-    head = git(root, "rev-parse", "HEAD")
+    outer_root = root
     outer_head = git(outer_root, "rev-parse", "HEAD")
-    if head != expected_head:
-        raise RuntimeError("Expected inner HEAD %s; got %s" % (expected_head, head))
     if outer_head != expected_outer_head:
         raise RuntimeError(
             "Expected outer HEAD %s; got %s" % (expected_outer_head, outer_head)
@@ -266,7 +266,7 @@ def preflight(root, expected_head, expected_outer_head):
     print("PASS: four lanes, 16 tasks x 2 episodes; no simulator started", flush=True)
     return (
         {index: item[0] for index, item in devices.items()},
-        {"head": head, "outer_head": outer_head},
+        {"outer_head": outer_head},
     )
 
 
@@ -401,7 +401,6 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--start", action="store_true", help="Launch; default is preflight only")
     parser.add_argument("--check", action="store_true", help="Preflight only")
-    parser.add_argument("--expect-head", help="Expected inner repository commit")
     parser.add_argument("--expect-outer-head", help="Expected outer repository commit")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--task-timeout", type=int, default=1800,
@@ -412,7 +411,7 @@ def main():
     args = parser.parse_args()
 
     outer_root = Path(__file__).resolve().parents[3]
-    root = outer_root / "third_party/updated_3d_diffuser_actor"
+    root = outer_root
     configure_source_paths(root)
     os.chdir(root)
 
@@ -424,11 +423,11 @@ def main():
         parser.error("Use either --check or --start")
     if args.task_timeout <= 0:
         parser.error("--task-timeout must be positive")
-    if not args.expect_head or not args.expect_outer_head:
-        parser.error("--expect-head and --expect-outer-head are required")
+    if not args.expect_outer_head:
+        parser.error("--expect-outer-head is required")
 
     devices, source_heads = preflight(
-        root, args.expect_head, args.expect_outer_head
+        root, args.expect_outer_head
     )
     if not args.start:
         return 0

@@ -309,7 +309,7 @@ if __name__ == "__main__":
     #     print(json.dumps(task_counts, indent=2))
 
     # print(f"TOTAL: {total} episodes")
-    from datasets_module.dataset_engine import RLBenchReachMovingTargetDataset
+    from physmani_policy.datasets.dataset_engine import RLBenchReachMovingTargetDataset
 
     RLBenchReachMovingTargetDataset.package_dataset(
         root=data_dir / "train",

@@ -6,7 +6,7 @@ HF_DATA_PREFIX="${PHYS_MANI_HF_DATA_PREFIX:-data}"
 BASE_URL="${PHYS_MANI_DATA_BASE_URL:-https://huggingface.co/datasets/${HF_REPO}/resolve/main/${HF_DATA_PREFIX}}"
 DOWNLOAD_BACKEND="${PHYS_MANI_DOWNLOAD_BACKEND:-hf}"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-CODE_ROOT="${PHYS_MANI_3DDA_ROOT:-${REPO_ROOT}/third_party/updated_3d_diffuser_actor}"
+CODE_ROOT="${REPO_ROOT}"
 DATA_ROOT="${PHYS_MANI_DATA_ROOT:-${CODE_ROOT}/data/rmt/physmani_bench}"
 ARCHIVE_DIR="${PHYS_MANI_ARCHIVE_DIR:-${DATA_ROOT}/_archives}"
 
@@ -32,7 +32,6 @@ Environment overrides:
   HF_XET_HIGH_PERFORMANCE              defaults to 1 for hf backend
   HF_XET_NUM_CONCURRENT_RANGE_GETS     defaults to 64 for hf backend
   PHYS_MANI_DATA_BASE_URL              curl URL prefix
-  PHYS_MANI_3DDA_ROOT                  path to third_party/updated_3d_diffuser_actor
   PHYS_MANI_DATA_ROOT                  final dataset root
   PHYS_MANI_ARCHIVE_DIR                archive download directory
 EOF

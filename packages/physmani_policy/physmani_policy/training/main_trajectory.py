@@ -14,6 +14,7 @@ import torch
 import torch.distributed as dist
 import torch.optim as optim
 from torch.nn import functional as F
+from tqdm import tqdm
 
 from physmani_policy.datasets.dataset_engine import (
     RLBenchDataset,
@@ -23,11 +24,15 @@ from physmani_policy.training.engine import BaseTrainTester
 from physmani_policy.models.diffuser_actor import DiffuserActor
 from physmani_policy.models.act3d import Act3D
 from physmani_policy.models.foresight_diffuser_actor_v6 import ForesightDiffuserActorV6
-from utils.common_utils import (
-    load_instructions, count_parameters, get_gripper_loc_bounds, log_git_status
+from physmani_bench.evaluation_utils import (
+    get_gripper_loc_bounds,
+    load_instructions,
 )
-from utils import common_utils
-from tqdm import tqdm
+from physmani_bench.logger import BenchmarkLogger
+from physmani_policy.training.utils import (
+    count_parameters,
+    log_git_status,
+)
 
 
 class Arguments(tap.Tap):
@@ -56,7 +61,7 @@ class Arguments(tap.Tap):
     num_future_frames_obs: int = 3
 
     # Logging to base_log_dir/exp_log_dir/run_log_dir
-    base_log_dir: Path = Path(__file__).parent / "train_logs"
+    base_log_dir: Path = Path("train_logs")
     exp_log_dir: str = "exp"
     run_log_dir: str = "run"
 
@@ -397,9 +402,6 @@ class TrainTesterRMT(TrainTester):
             regress_position_offset=bool(args.regress_position_offset),
             use_instruction=bool(args.use_instruction)
         )
-        elif self.args.model_name == 'smolvla':
-            from diffuser_actor.trajectory_optimization.smolvla import build_smolvla_model
-            _model = build_smolvla_model(self.args)
         else:
             raise NotImplementedError(f"Model {self.args.model_name} not implemented")
         print("Model parameters:", count_parameters(_model))
@@ -425,8 +427,6 @@ class TrainTesterRMT(TrainTester):
             gripper_loss_coeff=args.gripper_loss_coeff,
             symmetric_rotation_loss=bool(args.symmetric_rotation_loss)
         )
-        elif self.args.model_name == 'smolvla':
-            return TrajectoryCriterion()
         else:
             raise NotImplementedError(f"Model {self.args.model_name} not implemented")
 
@@ -588,7 +588,7 @@ class TrainTesterRMT(TrainTester):
             kwargs = {
                 "velmap_pc": torch.from_numpy(np.concatenate(sample["velmappc"], axis=0)).float().to(device),
             }
-        logger = common_utils.Logger(self.args.log_dir, bool_enable=True)
+        logger = BenchmarkLogger(self.args.log_dir, bool_enable=True)
         if self.args.model_name == 'diffuser_actor':
             out = model(
                 sample["trajectory"],
@@ -637,10 +637,6 @@ class TrainTesterRMT(TrainTester):
             )
             loss = criterion.compute_loss(out, sample)
             loss = sum(list(loss.values()))
-        elif self.args.model_name == 'smolvla':
-            from diffuser_actor.trajectory_optimization.smolvla import convert_batch_to_lerobot_format
-            batch = convert_batch_to_lerobot_format(model, sample, curr_gripper)
-            loss, output_dict = model.forward(batch)
         else:
             raise NotImplementedError(f"Model {self.args.model_name} not implemented")
         # logger.log_training_dataset_model_forward(
@@ -815,23 +811,11 @@ class TrainTesterRMT(TrainTester):
                         action['gripper']],
                         dim=1)
                 }
-            elif self.args.model_name == 'smolvla':
-                from diffuser_actor.trajectory_optimization.smolvla import convert_batch_to_lerobot_format
-                batch = convert_batch_to_lerobot_format(model, sample, curr_gripper)
-                action = model.module._get_action_chunk(batch, noise=None)
-                output_dict = {
-                    'action': action
-                }
-                losses, losses_B = criterion.compute_metrics(
-                    action,
-                    sample["trajectory"].to(device),
-                    sample["trajectory_mask"].to(device)
-                )
             else:
                 raise NotImplementedError(f"Model {self.args.model_name} not implemented")
 
             if self.args.eval_only:
-                logger = common_utils.Logger(self.args.log_dir, bool_enable=True)
+                logger = BenchmarkLogger(self.args.log_dir, bool_enable=True)
                 # logger.log_evaluation_dataset_model_forward(
                 #     input_dict={**sample, **kwargs, "curr_gripper": curr_gripper},
                 #     output_dict=output_dict,

@@ -1,6 +1,3 @@
-[submodule "third_party/updated_3d_diffuser_actor"]
-	path = third_party/updated_3d_diffuser_actor
-	url = git@github.com:pyun-ram/PhysMani-3DDA-Refactor.git
 [submodule "third_party/RLBench"]
 	path = third_party/RLBench
 	url = https://github.com/pyun-ram/PhysMani-RLBench.git

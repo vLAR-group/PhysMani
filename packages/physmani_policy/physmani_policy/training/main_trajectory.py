@@ -4,6 +4,7 @@ import io
 import os
 from pathlib import Path
 import random
+import socket
 from typing import Tuple, Optional
 
 import cv2
@@ -1224,9 +1225,11 @@ if __name__ == '__main__':
         )
     log_dir = args.base_log_dir / args.exp_log_dir / args.run_log_dir
     args.log_dir = log_dir
+    args.hostname = socket.gethostname()
     log_dir.mkdir(exist_ok=True, parents=True)
-    os.system("git config --global --add safe.directory $PWD")
-    log_git_status(log_dir / "git_status.txt")
+    if int(os.environ.get("RANK", "0")) == 0:
+        os.system("git config --global --add safe.directory $PWD")
+        log_git_status(log_dir / "git_status.txt")
     print("Logging:", log_dir)
     print(
         "Available devices (CUDA_VISIBLE_DEVICES):",

@@ -136,7 +136,7 @@ download_one() {
 extract_one() {
   local file="$1"
   local target="${DATA_ROOT}"
-  if [ "${file}" = "physmani_bench_instructions.tar.gz" ]; then
+  if [ "${file}" = "physmani_bench_instructions_v1.0.tar.gz" ]; then
     target="${CODE_ROOT}"
   fi
   echo "[extract] ${ARCHIVE_DIR}/${file} -> ${target}"
@@ -164,14 +164,14 @@ fi
 case "${group}" in
   default)
     files=(
-      physmani_bench_test.tar.gz
+      physmani_bench_test_v1.0.tar.gz
       physmani_bench_val_package.tar.gz
       physmani_bench_val_wm_predictions.tar.gz
-      physmani_bench_instructions.tar.gz
+      physmani_bench_instructions_v1.0.tar.gz
     )
     ;;
   test)
-    files=(physmani_bench_test.tar.gz)
+    files=(physmani_bench_test_v1.0.tar.gz)
     ;;
   val)
     files=(
@@ -196,18 +196,18 @@ case "${group}" in
     )
     ;;
   instructions)
-    files=(physmani_bench_instructions.tar.gz)
+    files=(physmani_bench_instructions_v1.0.tar.gz)
     ;;
   all)
     files=(
-      physmani_bench_test.tar.gz
+      physmani_bench_test_v1.0.tar.gz
       physmani_bench_train_package.tar.gz
       physmani_bench_train_wm_predictions_part1.tar.gz
       physmani_bench_train_wm_predictions_part2.tar.gz
       physmani_bench_train_wm_predictions_part3.tar.gz
       physmani_bench_val_package.tar.gz
       physmani_bench_val_wm_predictions.tar.gz
-      physmani_bench_instructions.tar.gz
+      physmani_bench_instructions_v1.0.tar.gz
     )
     ;;
   *)

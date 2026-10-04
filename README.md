@@ -192,7 +192,7 @@ train_logs/physmani/
 The evaluation script expects PhysMani checkpoints under:
 
 ```text
-third_party/updated_3d_diffuser_actor/train_logs/
+train_logs/
 ```
 
 Run checkpoint download commands on the host from the PhysMani repository root, not inside the Docker container. The checkpoint script uses the same Hugging Face CLI/Xet fast path and `curl` fallback as the data script.
@@ -204,8 +204,10 @@ cd ${PHYSMANI_ROOT_DIR}
 bash scripts/download_physmani_checkpoints.sh --extract
 ```
 
+With `--extract`, the script also downloads the PerAct initialization checkpoint and the original Stage 1 checkpoint. The Stage 1 asset is [`checkpoints/physmani_stage1_ckpt.pth`](https://huggingface.co/datasets/vLAR/PhysMani-Bench/blob/main/checkpoints/physmani_stage1_ckpt.pth); it is saved at `train_logs/3darf_pretrain/diffusion_multitask-C120-B18-lr1e-4-2-H3-DT100/epoch_99999.pth`, matching the Stage 2 training launcher. An existing Stage 1 checkpoint at that path is preserved.
+
 ```text
-third_party/updated_3d_diffuser_actor/train_logs/
+train_logs/
 └── physmani/
     └── diffusion_multitask-C120-B18-lr1e-4-2-H3-DT100/
         ├── epoch_79999.pth

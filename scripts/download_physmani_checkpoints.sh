@@ -11,6 +11,8 @@ ARCHIVE_DIR="${PHYS_MANI_CKPT_ARCHIVE_DIR:-${CKPT_ROOT}/_archives}"
 BASE_URL="${PHYS_MANI_CKPT_BASE_URL:-https://huggingface.co/datasets/${HF_REPO}/resolve/main/${HF_CKPT_PREFIX}}"
 CKPT_FILE="physmani_release_ckpts.tar.gz"
 DIFFUSER_ACTOR_PERACT_FILE="diffuser_actor_peract.pth"
+STAGE1_FILE="physmani_stage1_ckpt.pth"
+STAGE1_PATH="${CKPT_ROOT}/3darf_pretrain/diffusion_multitask-C120-B18-lr1e-4-2-H3-DT100/epoch_99999.pth"
 
 find_hf_cli() {
   if [ -n "${PHYS_MANI_HF_CLI:-}" ] && [ -x "${PHYS_MANI_HF_CLI}" ]; then
@@ -95,7 +97,7 @@ curl_download_one() {
 download_one() {
   local file="$1"
   local output_path="$2"
-  mkdir -p "${ARCHIVE_DIR}" "${CKPT_ROOT}"
+  mkdir -p "${ARCHIVE_DIR}" "${CKPT_ROOT}" "$(dirname "${output_path}")"
 
   if [ "${DOWNLOAD_BACKEND}" = "curl" ]; then
     curl_download_one "${file}" "${output_path}"
@@ -120,6 +122,13 @@ if [ "${1:-}" = "--extract" ]; then
   tar -xf "${ARCHIVE_DIR}/${CKPT_FILE}" -C "${CKPT_ROOT}"
 
   download_one "${DIFFUSER_ACTOR_PERACT_FILE}" "${CKPT_ROOT}/${DIFFUSER_ACTOR_PERACT_FILE}"
+
+  # Preserve an existing locally trained Stage 1 checkpoint.
+  if [ -e "${STAGE1_PATH}" ] || [ -L "${STAGE1_PATH}" ]; then
+    echo "[skip] Existing Stage 1 checkpoint: ${STAGE1_PATH}"
+  else
+    download_one "${STAGE1_FILE}" "${STAGE1_PATH}"
+  fi
 fi
 
 cat <<EOF

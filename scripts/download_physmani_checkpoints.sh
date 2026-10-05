@@ -10,6 +10,7 @@ CKPT_ROOT="${PHYS_MANI_CKPT_ROOT:-${CODE_ROOT}/train_logs}"
 ARCHIVE_DIR="${PHYS_MANI_CKPT_ARCHIVE_DIR:-${CKPT_ROOT}/_archives}"
 BASE_URL="${PHYS_MANI_CKPT_BASE_URL:-https://huggingface.co/datasets/${HF_REPO}/resolve/main/${HF_CKPT_PREFIX}}"
 CKPT_FILE="physmani_release_ckpts.tar.gz"
+DFA_CKPT_FILE="3dfa_release_ckpts.tar.gz"
 DIFFUSER_ACTOR_PERACT_FILE="diffuser_actor_peract.pth"
 STAGE1_FILE="physmani_stage1_ckpt.pth"
 STAGE1_PATH="${CKPT_ROOT}/3darf_pretrain/diffusion_multitask-C120-B18-lr1e-4-2-H3-DT100/epoch_99999.pth"
@@ -120,6 +121,10 @@ download_one "${CKPT_FILE}" "${ARCHIVE_DIR}/${CKPT_FILE}"
 if [ "${1:-}" = "--extract" ]; then
   echo "[extract] ${ARCHIVE_DIR}/${CKPT_FILE} -> ${CKPT_ROOT}"
   tar -xf "${ARCHIVE_DIR}/${CKPT_FILE}" -C "${CKPT_ROOT}"
+
+  download_one "${DFA_CKPT_FILE}" "${ARCHIVE_DIR}/${DFA_CKPT_FILE}"
+  echo "[extract] ${ARCHIVE_DIR}/${DFA_CKPT_FILE} -> ${CKPT_ROOT}"
+  tar -xf "${ARCHIVE_DIR}/${DFA_CKPT_FILE}" -C "${CKPT_ROOT}"
 
   download_one "${DIFFUSER_ACTOR_PERACT_FILE}" "${CKPT_ROOT}/${DIFFUSER_ACTOR_PERACT_FILE}"
 

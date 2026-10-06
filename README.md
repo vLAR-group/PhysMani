@@ -4,6 +4,26 @@
 
 [License: CC BY-NC-SA 4.0](./LICENSE)
 
+## 📢 Release Notes
+
+### 🚀 v1.0 — Refactored Release
+
+PhysMani gets a ground-up refactor: cleaner code, more baselines, and the full data pipeline, from collecting demonstrations to training the world model and policy.
+
+- 🧩 **Refactored, modular codebase.** PhysMani is now organized into three independent, installable packages:
+  - `physmani_bench`: the PhysMani-Bench simulation environment and episode I/O.
+  - `physmani_policy`: future-aware action policy training and inference.
+  - `physmani_wm`: the physics-principled 3D Gaussian world model.
+
+  The legacy `updated_3d_diffuser_actor` submodule is gone. Training, evaluation, and data tools all run from this repository.
+- 🤖 **3DFA baseline: train and evaluate.** Reproduce the 3DFA baseline end to end with `scripts/exp/3dfa_train/` and the 8-GPU evaluation launcher in `scripts/exp/3dfa_eval/`. Released 3DFA checkpoints are downloaded by `scripts/download_physmani_checkpoints.sh`.
+- 🎥 **Data collection.** Collect expert demonstrations on PhysMani-Bench in parallel with `scripts/exp/physmani_data/collect_expert_4proc.py`, then package them for training with `package_data.py`.
+- 🌐 **World-model data generation.** Generate world-model predictions for policy training across multiple GPUs with `scripts/exp/physmani_data/generate_wm_data.py`.
+
+### 🌱 v0.0 — Initial Release
+
+- PhysMani training and simulation evaluation code, Docker environment, and data and checkpoint download scripts.
+
 ## Overview
 
 PhysMani is a framework for manipulating fast and dynamically moving targets in unstructured 3D environments. It couples a physics-principled 3D Gaussian world model (inspired by [FreeGave](https://github.com/vLAR-group/FreeGave) with a future-aware action policy, enabling physically grounded future-dynamics prediction and low-latency action generation.
@@ -12,7 +32,7 @@ PhysMani is a framework for manipulating fast and dynamically moving targets in 
 
 *Figure 1. PhysMani framework: the physics-principled 3D Gaussian world model (top right) and the future-aware action policy (bottom right). The world model is optimized online and predicts a divergence-free Gaussian velocity field as future dynamics; the policy fuses the predicted future dynamics into action prediction through a learnable cross-attention.*
 
-This pre-release provides the minimal code, Docker environment, data links, and scripts needed to run PhysMani training and simulation evaluation on PhysMani-Bench.
+This release provides the code, Docker environment, data links, and scripts needed to collect data, generate world-model data, and train and evaluate PhysMani and the 3DFA baseline on PhysMani-Bench.
 
 ![PhysMani-Bench examples](./assets/physmani_bench.webp)
 
@@ -20,16 +40,17 @@ This pre-release provides the minimal code, Docker environment, data links, and 
 
 ## Release Scope
 
-Included in this pre-release:
+Included in this release:
 
+- Refactored PhysMani packages: `physmani_bench`, `physmani_policy`, and `physmani_wm`.
 - PhysMani training and evaluation code.
-- PhysMani-Bench data download script.
-- Checkpoint download script.
+- 3DFA baseline training and evaluation code.
+- Data collection and world-model data generation scripts.
+- PhysMani-Bench data and checkpoint download scripts.
 
 Not included yet:
 
-- 3DDA / 3DFA / ManiGaussian / Pi0 baseline.
-- Refactored code layout.
+- 3DDA / ManiGaussian / Pi0 baselines.
 
 The exact release versions are recorded in `[reproducibility/versions.json](reproducibility/versions.json)`.
 
@@ -102,7 +123,7 @@ The runtime setup installs the mounted runtime repositories and compiles CUDA ex
 PhysMani scripts expect the dataset under:
 
 ```text
-third_party/updated_3d_diffuser_actor/data/rmt/physmani_bench/
+data/rmt/physmani_bench/
 ```
 
 Run data download commands on the host from the PhysMani repository root, not inside the Docker container. The download script prefers Hugging Face CLI/Xet for faster public downloads. If `hf` is not available, it asks whether to install it; if installation is skipped or unavailable, it falls back to slower `curl`. 
@@ -139,16 +160,16 @@ Rebuild the RLBench-style test indices after extracting the test set:
 ```bash
 # Inside the container
 conda activate 3d_diffuser_actor
-cd third_party/updated_3d_diffuser_actor
+cd /usr/app/Code/PhysMani
 rm -r data/rmt/physmani_bench/test/*/variation*
-python data_preprocessing/rearrange_rlbench_demos.py \
+python scripts/exp/physmani_data/rearrange_rlbench_demos.py \
   --root_dir $(pwd)/data/rmt/physmani_bench/test
 ```
 
 After extraction, verify the expected paths:
 
 ```bash
-cd third_party/updated_3d_diffuser_actor
+cd ${PHYSMANI_ROOT_DIR}
 test -d data/rmt/physmani_bench/test
 test -d data/rmt/physmani_bench/train_package_compressed
 test -d data/rmt/physmani_bench/val_package_compressed
@@ -272,8 +293,7 @@ The release manifest is [reproducibility/versions.json](reproducibility/versions
 
 ## TODO
 
-- Release 3DDA / 3DFA / ManiGaussian / Pi0 baselines.
-- Refactor the codebase after the pre-release reproduction path is stable.
+- Release 3DDA / ManiGaussian / Pi0 baselines.
 
 
 

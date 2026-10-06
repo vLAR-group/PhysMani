@@ -50,9 +50,7 @@ Included in this release:
 
 Not included yet:
 
-- 3DDA / ManiGaussian / Pi0 baselines.
-
-The exact release versions are recorded in `[reproducibility/versions.json](reproducibility/versions.json)`.
+- 3DDA / ManiGaussian / Pi0.5 baselines.
 
 ## Clone
 
@@ -79,7 +77,7 @@ cd ${PHYSMANI_ROOT_DIR}
 docker build -t physmani:v0.1 .
 ```
 
-Create a GPU container from the PhysMani repository root. Set `PHYS_MANI_CUDA_ARCH_LIST` to the target GPU architecture to reduce CUDA extension compilation time. Keep `--shm-size=64g` for PyTorch dataloaders and distributed training; the Docker default 64 MB shared memory can cause `SIGBUS` failures.
+Create a GPU container from the PhysMani repository root. Set `PHYS_MANI_CUDA_ARCH_LIST` to the target GPU architecture to reduce CUDA extension compilation time. Keep `--shm-size=16g` (or larger) for PyTorch dataloaders and distributed training; the Docker default 64 MB shared memory can cause `SIGBUS` failures.
 
 ```bash
 docker run -dit --gpus all \
@@ -115,6 +113,15 @@ bash ${PHYS_MANI_REPO_ROOT}/docker/setup-runtime.sh
 ```
 
 The runtime setup installs the mounted runtime repositories and compiles CUDA extensions for the selected architecture. It is expected to take several minutes on first run.
+
+Then install the three PhysMani packages from this repository in editable mode. `physmani_bench` must be installed before `physmani_wm`:
+
+```bash
+cd ${PHYS_MANI_REPO_ROOT}
+bash scripts/install_physmani_bench.sh
+bash scripts/install_physmani_wm.sh
+bash scripts/install_physmani_policy.sh 
+```
 
 
 
@@ -160,8 +167,8 @@ Rebuild the RLBench-style test indices after extracting the test set:
 ```bash
 # Inside the container
 conda activate 3d_diffuser_actor
-cd /usr/app/Code/PhysMani
-rm -r data/rmt/physmani_bench/test/*/variation*
+cd ${PHYS_MANI_REPO_ROOT}
+rm -rf data/rmt/physmani_bench/test/*/variation*
 python scripts/exp/physmani_data/rearrange_rlbench_demos.py \
   --root_dir $(pwd)/data/rmt/physmani_bench/test
 ```
@@ -170,51 +177,17 @@ After extraction, verify the expected paths:
 
 ```bash
 cd ${PHYSMANI_ROOT_DIR}
+# default group
 test -d data/rmt/physmani_bench/test
-test -d data/rmt/physmani_bench/train_package_compressed
 test -d data/rmt/physmani_bench/val_package_compressed
 test -f instructions/rmt/rmt_instructions_v5_rldyna19task_genvel_withstr.pkl
+# train / all groups only
+test -d data/rmt/physmani_bench/train_package_compressed
 ```
 
-## Train PhysMani
-
-Full training requires the training package, validation package, world-model predictions, instructions, and the PerAct checkpoint used by 3DARF pretraining. Prepare them on the host from the PhysMani repository root before starting training:
-
-```bash
-cd ${PHYSMANI_ROOT_DIR}
-bash scripts/download_physmani_bench.sh all --extract
-bash scripts/download_physmani_checkpoints.sh --extract
-```
-
-Use the submodule revision pinned by this refactor checkout and install the packages from the outer `packages/` directory.
-
-Inside the container:
-
-```bash
-# Following commands should be executed in your docker container
-conda activate 3d_diffuser_actor
-cd /usr/app/Code/PhysMani
-# pretrain 100k steps 3drf
-bash scripts/exp/physmani_train/train_3darf.sh
-# continue train 100k steps physmani
-bash scripts/exp/physmani_train/train_3dafdprf+velattn.sh
-```
-
-The training script defaults to `ngpus=3` and writes logs/checkpoints under:
-
-```text
-train_logs/physmani/
-```
-
-## Evaluate PhysMani
+The test set is now distributed as `physmani_bench_test_v1.0.tar.gz`. The original `physmani_bench_test.tar.gz` remains on Hugging Face for older code; existing legacy test data can be converted with `scripts/exp/physmani_data/migrate_test_pickles.py`.
 
 ## Checkpoints
-
-The evaluation script expects PhysMani checkpoints under:
-
-```text
-train_logs/
-```
 
 Run checkpoint download commands on the host from the PhysMani repository root, not inside the Docker container. The checkpoint script uses the same Hugging Face CLI/Xet fast path and `curl` fallback as the data script.
 
@@ -225,84 +198,142 @@ cd ${PHYSMANI_ROOT_DIR}
 bash scripts/download_physmani_checkpoints.sh --extract
 ```
 
-With `--extract`, the script also downloads the PerAct initialization checkpoint and the original Stage 1 checkpoint. The Stage 1 asset is [`checkpoints/physmani_stage1_ckpt.pth`](https://huggingface.co/datasets/vLAR/PhysMani-Bench/blob/main/checkpoints/physmani_stage1_ckpt.pth); it is saved at `train_logs/3darf_pretrain/diffusion_multitask-C120-B18-lr1e-4-2-H3-DT100/epoch_99999.pth`, matching the Stage 2 training launcher. An existing Stage 1 checkpoint at that path is preserved.
+With `--extract`, the script places all checkpoints under `train_logs/`:
 
 ```text
 train_logs/
-└── physmani/
+├── diffuser_actor_peract.pth                          # PerAct initialization for Stage 1
+├── 3darf_pretrain/
+│   └── diffusion_multitask-C120-B18-lr1e-4-2-H3-DT100/
+│       └── epoch_99999.pth                            # PhysMani Stage 1
+├── physmani/
+│   └── diffusion_multitask-C120-B18-lr1e-4-2-H3-DT100/
+│       └── epoch_79999.pth ... epoch_99999.pth        # PhysMani (Stage 2)
+└── 3dfa/
     └── diffusion_multitask-C120-B18-lr1e-4-2-H3-DT100/
-        ├── epoch_79999.pth
-        ├── epoch_84999.pth
-        ├── epoch_89999.pth
-        ├── epoch_94999.pth
-        └── epoch_99999.pth
+        └── epoch_79999.pth ... epoch_99999.pth        # 3DFA baseline
 ```
 
-Keep the submodule revision pinned by this refactor checkout. The launchers below use the packages installed from the outer repository.
+The Stage 1 asset is [`checkpoints/physmani_stage1_ckpt.pth`](https://huggingface.co/datasets/vLAR/PhysMani-Bench/blob/main/checkpoints/physmani_stage1_ckpt.pth). An existing Stage 1 checkpoint at that path is preserved.
 
-Inside the container, run the configured PhysMani task selection from a third terminal:
+## Train PhysMani
+
+Full training requires the training package, validation package, world-model predictions, instructions, and the checkpoints above. Prepare them on the host from the PhysMani repository root:
 
 ```bash
-# Following commands should be executed in your docker container
+cd ${PHYSMANI_ROOT_DIR}
+bash scripts/download_physmani_bench.sh all --extract
+bash scripts/download_physmani_checkpoints.sh --extract
+```
+
+Training has two stages. Each stage runs 100k steps on 3 GPUs (`ngpus=3`) by default:
+
+| Stage | Script | Initialized from | Output |
+| --- | --- | --- | --- |
+| 1. Pretrain | `scripts/exp/physmani_train/train_3darf.sh` | `train_logs/diffuser_actor_peract.pth` | `train_logs/3darf_pretrain/` |
+| 2. PhysMani | `scripts/exp/physmani_train/train_3dafdprf+velattn.sh` | `train_logs/3darf_pretrain/diffusion_multitask-C120-B18-lr1e-4-2-H3-DT100/epoch_99999.pth` (output of Stage 1, or the downloaded Stage 1 checkpoint) | `train_logs/physmani/` |
+
+Inside the container:
+
+```bash
 conda activate 3d_diffuser_actor
-cd /usr/app/Code/PhysMani
-bash scripts/exp/physmani_eval/gpu0.sh
+cd ${PHYS_MANI_REPO_ROOT}
+# Stage 1: pretrain (skip this if you use the downloaded Stage 1 checkpoint)
+bash scripts/exp/physmani_train/train_3darf.sh
+# Stage 2: train PhysMani
+bash scripts/exp/physmani_train/train_3dafdprf+velattn.sh
 ```
 
-Inside the container, start the policy server in one terminal:
+> **Note:** Stage 1 writes to the same path as the downloaded Stage 1 checkpoint. Running `train_3darf.sh` overwrites it. To start from the released Stage 1 checkpoint, run Stage 2 only.
+
+## Evaluate PhysMani
+
+Evaluation uses three processes in the container: a policy server, a world-model server, and a client. Open three terminals and start them in this order.
+
+Terminal 1, policy server:
 
 ```bash
-# Following commands should be executed in your docker container
-cd /usr/app/Code/PhysMani
+cd ${PHYS_MANI_REPO_ROOT}
 bash scripts/exp/physmani_eval/eval_sim_3dafdprf_policy_server.sh 0 0.0.0.0 8765
 ```
 
-Inside the container, start the world-model server in another terminal:
+Terminal 2, world-model server:
 
 ```bash
-# Following commands should be executed in your docker container
-cd /usr/app/Code/PhysMani
+cd ${PHYS_MANI_REPO_ROOT}
 bash scripts/exp/physmani_eval/eval_sim_3dafdprf_world_server.sh 0 0.0.0.0 8866
 ```
 
-`gpu0.sh` currently selects checkpoint 99999 and `beat_the_rotating_buzz`. For the complete 16-task, 640-episode evaluation, use the outer `scripts/exp/physmani_eval/start_eval_8gpu.py` launcher with explicit inner and outer commit SHAs; run `--check` before starting.
+Terminal 3, client. It prints the two server commands and waits for Enter before connecting:
 
-Evaluation logs are written under:
-
-```text
-eval_logs/
+```bash
+conda activate 3d_diffuser_actor
+cd ${PHYS_MANI_REPO_ROOT}
+bash scripts/exp/physmani_eval/gpu0.sh
 ```
 
+`gpu0.sh` evaluates checkpoint 99999 on `beat_the_rotating_buzz`. Edit `CKPT_LIST` and the task name in `gpu0.sh` to evaluate other checkpoints or tasks. Evaluation logs are written under `eval_logs/`.
 
+For the full 16-task, 640-episode evaluation on 8 GPUs, use `scripts/exp/physmani_eval/start_eval_8gpu.py`:
 
-## Reproducibility
+```bash
+python scripts/exp/physmani_eval/start_eval_8gpu.py --check --expect-outer-head "$(git rev-parse HEAD)"
+python scripts/exp/physmani_eval/start_eval_8gpu.py --expect-outer-head "$(git rev-parse HEAD)"
+```
 
-The release manifest is [reproducibility/versions.json](reproducibility/versions.json). Key entries:
+> **Note:** The 8-GPU launcher pins each lane to fixed CPU cores and NUMA nodes that match our 8-GPU servers, and `--check` fails on other topologies. On other machines, run the evaluation with `gpu0.sh`, one task at a time.
 
+## 3DFA Baseline
 
-| Component      | Commit                                     |
-| -------------- | ------------------------------------------ |
-| PhysMani train | `341e69161ad5ed8f4a7905dac87cf8e9aed6cb4a` |
-| PhysMani eval  | `d6e15abbbde45e92cf885671448600a3ff1b6d06` |
-| RLBench        | `0cc1948f59eda6e8bbbe32b759c869aa8be63ecd` |
-| PyRep          | `7b7f6328a22c35262b4e93446563a0e68a31b870` |
-| Dataset        | `physmani_bench`                           |
+3DFA is fine-tuned from the same Stage 1 checkpoint, `train_logs/3darf_pretrain/diffusion_multitask-C120-B18-lr1e-4-2-H3-DT100/epoch_99999.pth`, so download the checkpoints (or run Stage 1) first. Training writes to `train_logs/3dfa/`:
 
+```bash
+conda activate 3d_diffuser_actor
+cd ${PHYS_MANI_REPO_ROOT}
+bash scripts/exp/3dfa_train/train_3dfa.sh
+```
+
+Evaluation does not use a world-model server. Start the policy server in one terminal, then run the client in another:
+
+```bash
+bash scripts/exp/3dfa_eval/eval_sim_3dafdprf_policy_server.sh 0 0.0.0.0 8765
+bash scripts/exp/3dfa_eval/gpu0.sh
+```
+
+The 8-GPU launcher `scripts/exp/3dfa_eval/start_eval_8gpu.py` follows the same usage and topology requirements as the PhysMani launcher.
+
+## Data Collection and World-Model Data
+
+- `scripts/exp/physmani_data/collect_expert_4proc.py` collects expert demonstrations on PhysMani-Bench in parallel. It runs a preflight check by default; add `--start` to launch.
+- `scripts/exp/physmani_data/package_data.py` packages collected episodes for training.
+- `scripts/exp/physmani_data/generate_wm_data.py` generates world-model predictions for policy training across multiple GPUs, for example:
+
+```bash
+python scripts/exp/physmani_data/generate_wm_data.py \
+  --data-dir data/rmt/<your_dataset> --splits train --gpus 0,1,2 --num-processes 3
+```
+
+Run any script with `--help` for all options.
 
 
 
 ## TODO
 
-- Release 3DDA / ManiGaussian / Pi0 baselines.
+- Release 3DDA / ManiGaussian / Pi0.5 baselines.
 
 
 
 ## Acknowledgements
 
-This release builds on the following open-source projects included under `third_party/`:
+This release builds on the following open-source projects.
+
+Adapted into the `physmani_wm` and `physmani_policy` packages:
 
 - [FreeGave](https://github.com/vLAR-group/FreeGave)
 - [3D Diffuser Actor](https://github.com/nickgkan/3d_diffuser_actor)
+
+Included as submodules under `third_party/`:
+
 - [RLBench](https://github.com/stepjam/RLBench)
 - [PyRep](https://github.com/stepjam/PyRep)
 - [Deformable-3D-Gaussians](https://github.com/ingra14m/Deformable-3D-Gaussians)
